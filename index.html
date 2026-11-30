@@ -1,149 +1,279 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-
-<head>
+  <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
     <meta name="theme-color" content="#059669" />
     <title>VetAlmacén</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
+    <script
+      src="https://unpkg.com/html5-qrcode"
+      type="text/javascript"
+    ></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
-</head>
+  </head>
 
-<body class="bg-slate-100 text-slate-800 antialiased select-none md:select-auto">
-
+  <body
+    class="bg-slate-100 text-slate-800 antialiased select-none md:select-auto"
+  >
     <!-- PANTALLA DE LOGIN POR PIN -->
-    <div id="login-screen" class="min-h-screen flex items-center justify-center p-4 bg-slate-900">
-        <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-6 space-y-5">
-            <div class="text-center">
-                <img src="./icons/icon.svg" alt="VetAlmacén" class="w-16 h-16 mx-auto mb-2 rounded-2xl shadow-md" />
-                <h1 class="text-2xl font-bold text-slate-900">VetAlmacén</h1>
-                <p class="text-sm text-slate-500">Farmacia Veterinaria e Inventario</p>
-            </div>
-
-            <form id="login-form" class="space-y-4">
-                <div>
-                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">Rancho / Almacén</label>
-                    <select id="select-rancho" required class="w-full rounded-xl border border-slate-300 px-3 py-3 text-base focus:border-emerald-600 focus:outline-none">
-                        <option value="">Cargando ranchos...</option>
-                    </select>
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold uppercase text-slate-500 mb-1">PIN de Acceso</label>
-                    <input id="input-pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••" required class="w-full text-center tracking-widest text-2xl rounded-xl border border-slate-300 px-3 py-3 focus:border-emerald-600 focus:outline-none" />
-                </div>
-                <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl transition">
-                    Entrar al Almacén
-                </button>
-            </form>
-            <p id="login-error" class="text-center text-sm text-red-600 hidden"></p>
+    <div
+      id="login-screen"
+      class="min-h-screen flex items-center justify-center p-4 bg-slate-900"
+    >
+      <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-6 space-y-5">
+        <div class="text-center">
+          <img
+            src="./icons/icon.svg"
+            alt="VetAlmacén"
+            class="w-16 h-16 mx-auto mb-2 rounded-2xl shadow-md"
+          />
+          <h1 class="text-2xl font-bold text-slate-900">VetAlmacén</h1>
+          <p class="text-sm text-slate-500">
+            Farmacia Veterinaria e Inventario
+          </p>
         </div>
+
+        <form id="login-form" class="space-y-4">
+          <div>
+            <label
+              class="block text-xs font-semibold uppercase text-slate-500 mb-1"
+              >Rancho / Almacén</label
+            >
+            <select
+              id="select-rancho"
+              required
+              class="w-full rounded-xl border border-slate-300 px-3 py-3 text-base focus:border-emerald-600 focus:outline-none"
+            >
+              <option value="">Cargando ranchos...</option>
+            </select>
+          </div>
+          <div>
+            <label
+              class="block text-xs font-semibold uppercase text-slate-500 mb-1"
+              >PIN de Acceso</label
+            >
+            <input
+              id="input-pin"
+              type="password"
+              inputmode="numeric"
+              maxlength="6"
+              placeholder="••••"
+              required
+              class="w-full text-center tracking-widest text-2xl rounded-xl border border-slate-300 px-3 py-3 focus:border-emerald-600 focus:outline-none"
+            />
+          </div>
+          <button
+            type="submit"
+            class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl transition"
+          >
+            Entrar al Almacén
+          </button>
+        </form>
+        <p id="login-error" class="text-center text-sm text-red-600 hidden"></p>
+      </div>
     </div>
 
     <!-- APLICACIÓN PRINCIPAL -->
     <div id="app-shell" class="hidden min-h-screen flex flex-col md:flex-row">
-
-        <!-- SIDEBAR PARA PC -->
-        <aside class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white p-4 justify-between">
+      <!-- SIDEBAR PARA PC -->
+      <aside
+        class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white p-4 justify-between"
+      >
+        <div>
+          <div
+            class="flex items-center gap-3 px-2 py-3 border-b border-slate-800"
+          >
+            <img src="./icons/icon.svg" alt="VA" class="w-10 h-10 rounded-xl" />
             <div>
-                <div class="flex items-center gap-3 px-2 py-3 border-b border-slate-800">
-                    <img src="./icons/icon.svg" alt="VA" class="w-10 h-10 rounded-xl" />
-                    <div>
-                        <h2 class="font-bold leading-tight">VetAlmacén</h2>
-                        <span id="pc-rancho-badge" class="text-xs text-emerald-400">Rancho</span>
-                    </div>
-                </div>
-
-                <nav class="mt-6 space-y-1">
-                    <button data-view="escaner" class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span>📷</span> Escáner / Movimientos
-                    </button>
-                    <button data-view="existencias" class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span>📦</span> Existencias y Lotes
-                    </button>
-                    <button data-view="catalogo" class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span>💊</span> Alta / Carga Masiva
-                    </button>
-                    <button data-view="kardex" class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span>📜</span> Kardex / Historial
-                    </button>
-                    <button data-view="alertas" class="nav-btn w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span class="flex items-center gap-3"><span>🚨</span> Alertas y Reorden</span>
-                        <span id="badge-alertas-pc" class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full">0</span>
-                    </button>
-                    <button data-view="sincronizacion" class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300">
-                        <span>🔄</span> Exportar / Sincronizar
-                    </button>
-                    <button data-view="global" class="nav-btn admin-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-amber-300 font-medium">
-                        <span>🏢</span> Global y Reportes
-                    </button>
-                </nav>
+              <h2 class="font-bold leading-tight">VetAlmacén</h2>
+              <span id="pc-rancho-badge" class="text-xs text-emerald-400"
+                >Rancho</span
+              >
             </div>
+          </div>
 
-            <div class="border-t border-slate-800 pt-4 text-xs text-slate-400 flex items-center justify-between">
-                <span id="pc-user-name">Usuario</span>
-                <button id="btn-logout-pc" class="text-red-400 hover:underline">Salir</button>
+          <nav class="mt-6 space-y-1">
+            <button
+              data-view="escaner"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📷</span> Escáner / Movimientos
+            </button>
+            <button
+              data-view="existencias"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📦</span> Existencias y Lotes
+            </button>
+            <button
+              data-view="catalogo"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>💊</span> Alta / Carga Masiva
+            </button>
+            <button
+              data-view="kardex"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📜</span> Kardex / Historial
+            </button>
+            <button
+              data-view="alertas"
+              class="nav-btn w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span class="flex items-center gap-3"
+                ><span>🚨</span> Alertas y Reorden</span
+              >
+              <span
+                id="badge-alertas-pc"
+                class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full"
+                >0</span
+              >
+            </button>
+            <button
+              data-view="sincronizacion"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>🔄</span> Exportar / Sincronizar
+            </button>
+            <button
+              data-view="global"
+              class="nav-btn admin-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-amber-300 font-medium"
+            >
+              <span>🏢</span> Global y Reportes
+            </button>
+          </nav>
+        </div>
+
+        <div
+          class="border-t border-slate-800 pt-4 text-xs text-slate-400 flex items-center justify-between"
+        >
+          <span id="pc-user-name">Usuario</span>
+          <button id="btn-logout-pc" class="text-red-400 hover:underline">
+            Salir
+          </button>
+        </div>
+      </aside>
+
+      <!-- CONTENIDO PRINCIPAL -->
+      <main class="flex-1 flex flex-col pb-20 md:pb-6">
+        <header
+          class="md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20"
+        >
+          <div class="flex items-center gap-2.5">
+            <img src="./icons/icon.svg" alt="VA" class="w-8 h-8 rounded-lg" />
+            <div>
+              <h1 class="font-bold text-base leading-none">VetAlmacén</h1>
+              <span id="mob-rancho-badge" class="text-[11px] text-emerald-400"
+                >Rancho</span
+              >
             </div>
-        </aside>
+          </div>
+          <div class="flex items-center gap-3">
+            <span id="mob-user-name" class="text-xs text-slate-300"
+              >Usuario</span
+            >
+            <button
+              id="btn-logout-mob"
+              class="text-xs bg-slate-800 px-2.5 py-1.5 rounded-lg text-red-400"
+            >
+              Salir
+            </button>
+          </div>
+        </header>
 
-        <!-- CONTENIDO PRINCIPAL -->
-        <main class="flex-1 flex flex-col pb-20 md:pb-6">
-            <header class="md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20">
-                <div class="flex items-center gap-2.5">
-                    <img src="./icons/icon.svg" alt="VA" class="w-8 h-8 rounded-lg" />
-                    <div>
-                        <h1 class="font-bold text-base leading-none">VetAlmacén</h1>
-                        <span id="mob-rancho-badge" class="text-xs text-emerald-400">Rancho</span>
-                    </div>
-                </div>
-                <div class="flex items-center gap-3">
-                    <span id="mob-user-name" class="text-xs text-slate-300">Usuario</span>
-                    <button id="btn-logout-mob" class="text-xs bg-slate-800 px-2.5 py-1.5 rounded-lg text-red-400">Salir</button>
-                </div>
-            </header>
+        <!-- BARRA SELECTOR DE ÁREA EXCLUSIVA PARA ADMIN -->
+        <div
+          id="admin-area-switcher"
+          class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between max-w-6xl w-full mx-auto md:rounded-b-2xl"
+        >
+          <span class="text-xs font-bold text-amber-900"
+            >👑 Vista Administrador:</span
+          >
+          <select
+            id="select-admin-area"
+            class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+          >
+            <option value="TODAS">🌐 Todo (Farmacia + Almacén)</option>
+            <option value="FARMACIA">💊 Solo Farmacia Veterinaria</option>
+            <option value="ALMACEN">📦 Solo Almacén General</option>
+          </select>
+        </div>
 
-            <div id="view-container" class="p-4 md:p-8 max-w-6xl w-full mx-auto"></div>
-        </main>
+        <div
+          id="view-container"
+          class="p-4 md:p-8 max-w-6xl w-full mx-auto"
+        ></div>
+      </main>
 
-        <!-- BARRA INFERIOR PARA MÓVIL -->
-        <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-1.5 z-20 overflow-x-auto">
-            <button data-view="escaner" class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">📷</span> Escanear
-            </button>
-            <button data-view="existencias" class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">📦</span> Stock
-            </button>
-            <button data-view="catalogo" class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">💊</span> Alta
-            </button>
-            <button data-view="kardex" class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">📜</span> Kardex
-            </button>
-            <button data-view="alertas" class="nav-btn relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">🚨</span> Alertas
-                <span id="badge-alertas-mob" class="hidden absolute top-0.5 right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full">0</span>
-            </button>
-            <button data-view="sincronizacion" class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]">
-                <span class="text-lg">🔄</span> Sync
-            </button>
-            <button data-view="global" class="nav-btn admin-only hidden flex flex-col items-center py-1 px-2 text-amber-600 text-[11px] font-semibold">
-                <span class="text-lg">🏢</span> Global
-            </button>
-        </nav>
+      <!-- BARRA INFERIOR PARA MÓVIL -->
+      <nav
+        class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-1.5 z-20 overflow-x-auto"
+      >
+        <button
+          data-view="escaner"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📷</span> Escanear
+        </button>
+        <button
+          data-view="existencias"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📦</span> Stock
+        </button>
+        <button
+          data-view="catalogo"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">💊</span> Alta
+        </button>
+        <button
+          data-view="kardex"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📜</span> Kardex
+        </button>
+        <button
+          data-view="alertas"
+          class="nav-btn relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">🚨</span> Alertas
+          <span
+            id="badge-alertas-mob"
+            class="hidden absolute top-0.5 right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full"
+            >0</span
+          >
+        </button>
+        <button
+          data-view="sincronizacion"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">🔄</span> Sync
+        </button>
+        <button
+          data-view="global"
+          class="nav-btn admin-only hidden flex flex-col items-center py-1 px-2 text-amber-600 text-[11px] font-semibold"
+        >
+          <span class="text-lg">🏢</span> Global
+        </button>
+      </nav>
     </div>
 
-    <script type="module" src="./js/app.js?v=11"></script>
+    <script type="module" src="./js/app.js?v=12"></script>
     <script>
-        if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('./sw.js');
-        }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("./sw.js");
+      }
     </script>
-</body>
-
+  </body>
 </html>

@@ -1,221 +1,252 @@
-// js/app.js
+// Al inicio de js/app.js (cambia ?v=12 por ?v=13 en todos los imports)
 import {
-    RANCH_NAMES,
-    COMPRAS_WHATSAPP,
-    CATEGORIAS_ALMACEN,
-    AREAS_DESTINO_SALIDA,
-    UNIDADES_MEDIDA,
-    state,
-} from "./config.js?v=11";
+  RANCH_NAMES,
+  AREA_NAMES,
+  COMPRAS_WHATSAPP,
+  CATEGORIAS_ALMACEN,
+  AREAS_DESTINO_SALIDA,
+  UNIDADES_MEDIDA,
+  state,
+} from "./config.js?v=13";
 import {
-    cargarRanchosActivos,
-    iniciarSesionConPin,
-    restaurarSesion,
-    cerrarSesion,
-} from "./auth.js?v=11";
-import { DualScanner } from "./scanner.js?v=11";
+  cargarRanchosActivos,
+  iniciarSesionConPin,
+  restaurarSesion,
+  cerrarSesion,
+} from "./auth.js?v=13";
+import { DualScanner } from "./scanner.js?v=13";
 import {
-    cargarColaOffline,
-    sincronizarColaOffline,
-    generarCodigoInterno,
-    buscarProductoPorCodigo,
-    buscarProductosPorNombre,
-    registrarEntradaCompleta,
-    registrarSalidaOMerma,
-    registrarTraspasoEntreRanchos,
-    ajustarStockLoteAdmin,
-    actualizarProductoCatalogo,
-    obtenerExistenciasRancho,
-    obtenerHistorialKardex,
-    obtenerAlertasRancho,
-    obtenerMovimientosPendientes,
-    marcarMovimientosExportados,
-    obtenerResumenGlobalRanchos,
-} from "./inventory.js?v=11";
-import { mostrarToast } from "./ui.js?v=11";
+  cargarColaOffline,
+  sincronizarColaOffline,
+  generarCodigoInterno,
+  buscarProductoPorCodigo,
+  buscarProductosPorNombre,
+  registrarEntradaCompleta,
+  registrarSalidaOMerma,
+  registrarTraspasoEntreRanchos,
+  ajustarStockLoteAdmin,
+  actualizarProductoCatalogo,
+  obtenerExistenciasRancho,
+  obtenerHistorialKardex,
+  obtenerAlertasRancho,
+  obtenerMovimientosPendientes,
+  marcarMovimientosExportados,
+  obtenerResumenGlobalRanchos,
+} from "./inventory.js?v=13";
+import { mostrarToast } from "./ui.js?v=13";
 
 let scanner = null;
 
-document.addEventListener("DOMContentLoaded", async() => {
-    cargarColaOffline();
-    configurarListenersRed();
-    await inicializarLogin();
+document.addEventListener("DOMContentLoaded", async () => {
+  cargarColaOffline();
+  configurarListenersRed();
+  await inicializarLogin();
 
-    const sesion = restaurarSesion();
-    if (sesion) {
-        mostrarApp(sesion);
-        await intentarSincronizarOffline();
-    }
+  const sesion = restaurarSesion();
+  if (sesion) {
+    mostrarApp(sesion);
+    await intentarSincronizarOffline();
+  }
 });
 
 function configurarListenersRed() {
-    window.addEventListener("online", async() => {
-        state.isOnline = true;
-        await intentarSincronizarOffline();
-    });
+  window.addEventListener("online", async () => {
+    state.isOnline = true;
+    await intentarSincronizarOffline();
+  });
 
-    window.addEventListener("offline", () => {
-        state.isOnline = false;
-        mostrarToast("Modo sin conexión activado", "warning");
-    });
+  window.addEventListener("offline", () => {
+    state.isOnline = false;
+    mostrarToast("Modo sin conexión activado", "warning");
+  });
 }
 
 async function intentarSincronizarOffline() {
-    const subidos = await sincronizarColaOffline();
-    if (subidos > 0) {
-        mostrarToast(
-            `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
-            "success",
-        );
-        await actualizarContadorAlertas();
-        if (state.activeView === "existencias")
-            renderVistaExistencias(document.getElementById("view-container"));
-        if (state.activeView === "sincronizacion")
-            renderVistaSincronizacion(document.getElementById("view-container"));
-    }
+  const subidos = await sincronizarColaOffline();
+  if (subidos > 0) {
+    mostrarToast(
+      `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
+      "success",
+    );
+    await actualizarContadorAlertas();
+    if (state.activeView === "existencias")
+      renderVistaExistencias(document.getElementById("view-container"));
+    if (state.activeView === "sincronizacion")
+      renderVistaSincronizacion(document.getElementById("view-container"));
+  }
 }
 
 async function inicializarLogin() {
-    const selectRancho = document.getElementById("select-rancho");
-    const formLogin = document.getElementById("login-form");
-    const errorBox = document.getElementById("login-error");
+  const selectRancho = document.getElementById("select-rancho");
+  const formLogin = document.getElementById("login-form");
+  const errorBox = document.getElementById("login-error");
 
-    const ranchos = await cargarRanchosActivos();
-    selectRancho.innerHTML = ranchos
-        .map(
-            (r) =>
-            `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
-        )
-        .join("");
+  const ranchos = await cargarRanchosActivos();
+  selectRancho.innerHTML = ranchos
+    .map(
+      (r) =>
+        `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
+    )
+    .join("");
 
-    formLogin.addEventListener("submit", async(e) => {
-        e.preventDefault();
-        errorBox.classList.add("hidden");
-        const idRancho = selectRancho.value;
-        const pin = document.getElementById("input-pin").value;
+  formLogin.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorBox.classList.add("hidden");
+    const idRancho = selectRancho.value;
+    const pin = document.getElementById("input-pin").value;
 
-        try {
-            const sesion = await iniciarSesionConPin(idRancho, pin);
-            mostrarApp(sesion);
-        } catch (err) {
-            errorBox.textContent = err.message;
-            errorBox.classList.remove("hidden");
-        }
-    });
+    try {
+      const sesion = await iniciarSesionConPin(idRancho, pin);
+      mostrarApp(sesion);
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove("hidden");
+    }
+  });
+}
+
+function actualizarBadgesCabecera() {
+  const nombreRancho = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const etiquetasArea = {
+    FARMACIA: "💊 Farmacia",
+    ALMACEN: "📦 Almacén",
+    MANTENIMIENTO: "🛠️ Mantenimiento",
+    TODAS: "🌐 Todas las Áreas",
+  };
+  const etiquetaArea =
+    etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
+
+  document.getElementById("pc-rancho-badge").textContent =
+    `${nombreRancho} • ${etiquetaArea}`;
+  document.getElementById("mob-rancho-badge").textContent =
+    `${nombreRancho} • ${etiquetaArea}`;
 }
 
 async function mostrarApp(sesion) {
-    document.getElementById("login-screen").classList.add("hidden");
-    document.getElementById("app-shell").classList.remove("hidden");
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("app-shell").classList.remove("hidden");
 
-    const nombreRancho = RANCH_NAMES[sesion.id_rancho] || sesion.id_rancho;
-    document.getElementById("pc-rancho-badge").textContent = nombreRancho;
-    document.getElementById("mob-rancho-badge").textContent = nombreRancho;
-    document.getElementById("pc-user-name").textContent = sesion.nombre;
-    document.getElementById("mob-user-name").textContent = sesion.nombre;
+  actualizarBadgesCabecera();
+  document.getElementById("pc-user-name").textContent = sesion.nombre;
+  document.getElementById("mob-user-name").textContent = sesion.nombre;
 
-    if (sesion.rol === "ADMIN") {
-        document
-            .querySelectorAll(".admin-only")
-            .forEach((el) => el.classList.remove("hidden"));
+  if (sesion.rol === "ADMIN") {
+    document
+      .querySelectorAll(".admin-only")
+      .forEach((el) => el.classList.remove("hidden"));
+    const selectorAreaAdmin = document.getElementById("admin-area-switcher");
+    if (selectorAreaAdmin) {
+      selectorAreaAdmin.classList.remove("hidden");
+      const selectArea = document.getElementById("select-admin-area");
+      selectArea.value = state.activeAreaFilter;
+      selectArea.onchange = async () => {
+        state.activeAreaFilter = selectArea.value;
+        state.selectedProduct = null;
+        actualizarBadgesCabecera();
+        await actualizarContadorAlertas();
+        cambiarVista(state.activeView);
+      };
     }
+  }
 
-    const handleLogout = async() => {
-        if (scanner) {
-            await scanner.stopCamera();
-            scanner.disableUsbScanner();
-        }
-        cerrarSesion();
-        location.reload();
-    };
-    document.getElementById("btn-logout-pc").onclick = handleLogout;
-    document.getElementById("btn-logout-mob").onclick = handleLogout;
+  const handleLogout = async () => {
+    if (scanner) {
+      await scanner.stopCamera();
+      scanner.disableUsbScanner();
+    }
+    cerrarSesion();
+    location.reload();
+  };
+  document.getElementById("btn-logout-pc").onclick = handleLogout;
+  document.getElementById("btn-logout-mob").onclick = handleLogout;
 
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-        btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
-    });
-    scanner = new DualScanner((codigo, source) =>
-        procesarCodigoEscaneado(codigo, source),
-    );
-    scanner.enableUsbScanner();
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
+  });
 
-    await actualizarContadorAlertas();
-    cambiarVista("escaner");
+  scanner = new DualScanner((codigo, source) =>
+    procesarCodigoEscaneado(codigo, source),
+  );
+  scanner.enableUsbScanner();
+
+  await actualizarContadorAlertas();
+  cambiarVista("escaner");
 }
 
 async function actualizarContadorAlertas() {
-    try {
-        const { bajoStock, caducidades } = await obtenerAlertasRancho(
-            state.activeRanchId,
-        );
-        const total = bajoStock.length + caducidades.length;
+  try {
+    const { bajoStock, caducidades } = await obtenerAlertasRancho(
+      state.activeRanchId,
+      state.activeAreaFilter,
+    );
+    const total = bajoStock.length + caducidades.length;
 
-        ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
-            const el = document.getElementById(id);
-            if (!el) return;
-            if (total > 0) {
-                el.textContent = total;
-                el.classList.remove("hidden");
-            } else {
-                el.classList.add("hidden");
-            }
-        });
-    } catch (e) {
-        console.warn("No se pudo actualizar contador de alertas:", e);
-    }
+    ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (total > 0) {
+        el.textContent = total;
+        el.classList.remove("hidden");
+      } else {
+        el.classList.add("hidden");
+      }
+    });
+  } catch (e) {
+    console.warn("No se pudo actualizar contador de alertas:", e);
+  }
 }
 
 async function cambiarVista(vista) {
-    state.activeView = vista;
-    window.__conteoRapidoActivo = false;
+  state.activeView = vista;
+  window.__conteoRapidoActivo = false;
 
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-        const activo = btn.dataset.view === vista;
-        btn.classList.toggle("text-emerald-600", activo);
-        btn.classList.toggle("font-semibold", activo);
-    });
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    const activo = btn.dataset.view === vista;
+    btn.classList.toggle("text-emerald-600", activo);
+    btn.classList.toggle("font-semibold", activo);
+  });
 
-    if (vista !== "escaner" && scanner) {
-        await scanner.stopCamera();
-    }
+  if (vista !== "escaner" && scanner) {
+    await scanner.stopCamera();
+  }
 
-    const container = document.getElementById("view-container");
-    if (vista === "escaner") renderVistaEscaner(container);
-    if (vista === "existencias") renderVistaExistencias(container);
-    if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
-    if (vista === "kardex") renderVistaKardex(container);
-    if (vista === "alertas") renderVistaAlertas(container);
-    if (vista === "sincronizacion") renderVistaSincronizacion(container);
-    if (vista === "global" && state.currentUser.rol === "ADMIN")
-        renderVistaGlobalAdmin(container);
+  const container = document.getElementById("view-container");
+  if (vista === "escaner") renderVistaEscaner(container);
+  if (vista === "existencias") renderVistaExistencias(container);
+  if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
+  if (vista === "kardex") renderVistaKardex(container);
+  if (vista === "alertas") renderVistaAlertas(container);
+  if (vista === "sincronizacion") renderVistaSincronizacion(container);
+  if (vista === "global" && state.currentUser.rol === "ADMIN")
+    renderVistaGlobalAdmin(container);
 }
 
 // ============================================================================
 // UTILIDADES: ETIQUETA CODE128, MONEDA Y EXPORTACIÓN EXCEL (.XLSX) CON DISEÑO
 // ============================================================================
 function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
-    if (!window.JsBarcode) {
-        mostrarToast("Librería de códigos de barra aún cargando.", "warning");
-        return;
-    }
+  if (!window.JsBarcode) {
+    mostrarToast("Librería de códigos de barra aún cargando.", "warning");
+    return;
+  }
 
-    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    try {
-        window.JsBarcode(tempSvg, codigo, {
-            format: "CODE128",
-            width: 2,
-            height: 48,
-            displayValue: true,
-            fontSize: 13,
-            margin: 4,
-        });
-    } catch {
-        mostrarToast("Código no compatible para etiqueta de barras.", "error");
-        return;
-    }
+  const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  try {
+    window.JsBarcode(tempSvg, codigo, {
+      format: "CODE128",
+      width: 2,
+      height: 48,
+      displayValue: true,
+      fontSize: 13,
+      margin: 4,
+    });
+  } catch {
+    mostrarToast("Código no compatible para etiqueta de barras.", "error");
+    return;
+  }
 
-    const win = window.open("", "_blank", "width=400,height=320");
-    win.document.write(`
+  const win = window.open("", "_blank", "width=400,height=320");
+  win.document.write(`
         <html><body style="font-family:sans-serif;text-align:center;padding:18px;">
             <div style="font-weight:bold;font-size:14px;margin-bottom:4px;">${nombreProducto || "VetAlmacén"}</div>
             ${subtexto ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;">${subtexto}</div>` : ""}
@@ -366,12 +397,17 @@ function descargarExcelEstilizado({ nombreArchivo, hojas }) {
 // VISTA 1: ESCÁNER, SALIDAS, MERMAS Y TRASPASOS ENTRE RANCHOS
 // ============================================================================
 function renderVistaEscaner(container) {
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div class="lg:col-span-5 space-y-4">
         <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
           <div class="flex items-center justify-between mb-3">
-            <h2 class="font-bold text-slate-800">Lector de Código</h2>
+            <div>
+              <h2 class="font-bold text-slate-800">Lector de Código</h2>
+              <span class="text-[11px] text-emerald-700 font-semibold">${areaNombre}</span>
+            </div>
             <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-medium">
               Activar Cámara
             </button>
@@ -425,11 +461,14 @@ function renderVistaEscaner(container) {
       if (!val) return;
 
       const sugerenciasBox = document.getElementById("search-suggestions");
-      const coincidencias = await buscarProductosPorNombre(val);
+      const coincidencias = await buscarProductosPorNombre(
+        val,
+        state.activeAreaFilter,
+      );
 
       if (coincidencias.length === 1) {
         sugerenciasBox.innerHTML = "";
-        procesarCodigoEscaneado(coincidencias[0].codigo_barras);
+        procesarCodigoEscaneado(coincidencias[0].codigo_barras, "MANUAL");
       } else if (coincidencias.length > 1) {
         sugerenciasBox.innerHTML = coincidencias
           .map(
@@ -445,13 +484,13 @@ function renderVistaEscaner(container) {
         document.querySelectorAll(".btn-sugerencia").forEach((b) => {
           b.addEventListener("click", () => {
             sugerenciasBox.innerHTML = "";
-            procesarCodigoEscaneado(b.dataset.code);
+            procesarCodigoEscaneado(b.dataset.code, "MANUAL");
           });
         });
       } else {
         sugerenciasBox.innerHTML = "";
         mostrarToast(
-          "No se encontró ningún producto con ese nombre. Si es nuevo, regístralo en Alta.",
+          "No se encontró ningún producto en esta área. Si es nuevo, regístralo en Alta.",
           "warning",
         );
       }
@@ -461,7 +500,7 @@ function renderVistaEscaner(container) {
 function generarUrlWhatsappReorden(producto, stockActual) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
   const texto = [
-    `*SOLICITUD DE REORDEN - VETALMACÉN*`,
+    `*SOLICITUD DE REORDEN - VETALMACÉN (${producto.area || "FARMACIA"})*`,
     `*Rancho:* ${ranchoNombre}`,
     `*Producto:* ${producto.nombre}`,
     producto.principio_activo
@@ -490,7 +529,7 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     await cambiarVista("escaner");
   }
 
-  // 1. Si ya tenemos ese mismo producto abierto en pantalla y volvemos a escanearlo, sumar +1 automático
+  // 1. Si ya tenemos ese mismo producto abierto y volvemos a escanearlo, sumar +1 automático
   const inputCantActual = document.getElementById("mov-cantidad");
   if (
     inputCantActual &&
@@ -520,7 +559,11 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
   panel.scrollIntoView({ behavior: "smooth", block: "start" });
 
   try {
-    const producto = await buscarProductoPorCodigo(codigo, state.activeRanchId);
+    const producto = await buscarProductoPorCodigo(
+      codigo,
+      state.activeRanchId,
+      state.activeAreaFilter,
+    );
 
     if (!producto) {
       panel.innerHTML = `
@@ -570,6 +613,7 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
           <div>
             <div class="flex items-center gap-2">
                 <span class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-600">${producto.codigo_barras}</span>
+                <span class="text-[11px] font-bold px-2 py-0.5 rounded ${producto.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${producto.area || "FARMACIA"}</span>
                 <button type="button" id="btn-reimprimir-scan" class="text-xs text-slate-500 hover:text-slate-900 underline">🖨️ Etiqueta</button>
             </div>
             <h3 class="text-xl font-bold text-slate-900 mt-1">${producto.nombre}</h3>
@@ -728,6 +772,8 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
             codigo_barras: producto.codigo_barras,
             id_lote_interno: loteId,
             id_rancho: state.activeRanchId,
+            area: producto.area || state.activeAreaFilter,
+            categoria: producto.categoria,
             tipo_movimiento: tipo,
             cantidad: cantidadVal,
             motivo_destino: motivoFinal,
@@ -786,10 +832,18 @@ function renderFormularioAltaOEntrada(
       ? productoExistente.costo_unitario
       : "";
 
-  const opcionesCategorias = CATEGORIAS_ALMACEN.map(
+  // Filtrar categorías según el área activa (FARMACIA vs ALMACEN), ADMIN ve todas
+  const categoriasDisponibles = CATEGORIAS_ALMACEN.filter(
     (c) =>
-      `<option value="${c.code}" ${catActual === c.code ? "selected" : ""}>${c.label}</option>`,
-  ).join("");
+      state.activeAreaFilter === "TODAS" || c.area === state.activeAreaFilter,
+  );
+
+  const opcionesCategorias = categoriasDisponibles
+    .map(
+      (c) =>
+        `<option value="${c.code}" ${catActual === c.code ? "selected" : ""}>${c.label}</option>`,
+    )
+    .join("");
 
   const opcionesUnidades = UNIDADES_MEDIDA.map(
     (u) =>
@@ -807,6 +861,13 @@ function renderFormularioAltaOEntrada(
            </select>`
     : `<span class="font-bold text-emerald-900">${RANCH_NAMES[state.activeRanchId] || state.activeRanchId}</span>`;
 
+  const areaBadgeTexto =
+    state.activeAreaFilter === "FARMACIA"
+      ? "💊 Farmacia"
+      : state.activeAreaFilter === "ALMACEN"
+        ? "📦 Almacén"
+        : "🌐 Según Categoría";
+
   const bloqueImportacionMasiva =
     !productoExistente && !codigoPrecargado
       ? `
@@ -814,7 +875,7 @@ function renderFormularioAltaOEntrada(
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
                     <h3 class="font-bold text-base text-slate-800">📥 Importación Masiva desde Excel (.xlsx / .csv)</h3>
-                    <p class="text-xs text-slate-500">Carga decenas de medicamentos y lotes de una sola vez al almacén destino seleccionado arriba.</p>
+                    <p class="text-xs text-slate-500">Carga decenas de productos y lotes de una sola vez al almacén destino seleccionado arriba.</p>
                 </div>
                 <button type="button" id="btn-descargar-plantilla-csv" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold px-3.5 py-2 rounded-xl">
                     📊 Descargar Plantilla Excel (.xlsx)
@@ -840,8 +901,9 @@ function renderFormularioAltaOEntrada(
         </h3>
         <div class="flex flex-wrap items-center gap-2">
           <div class="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-xl text-xs">
-            <span class="text-emerald-700">📍 Almacén destino:</span>
+            <span class="text-emerald-700">📍 Destino:</span>
             ${selectorRanchoAlta}
+            <span class="text-emerald-800 font-semibold">(${areaBadgeTexto})</span>
           </div>
           <span class="text-xs ${esAltaSinEscaneo ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-700"} px-2.5 py-1 rounded-full font-semibold">
             ${esAltaSinEscaneo ? "Código automático" : "Código escaneado"}
@@ -863,7 +925,7 @@ function renderFormularioAltaOEntrada(
             class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-500 mb-1">Principio Activo</label>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Principio Activo / Especificación</label>
           <input id="alta-principio" type="text" value="${principioVal}"
             class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
         </div>
@@ -963,6 +1025,8 @@ function renderFormularioAltaOEntrada(
       const ranchoDestino = document.getElementById("alta-rancho")
         ? document.getElementById("alta-rancho").value
         : state.activeRanchId;
+      const categoriaSeleccionada =
+        document.getElementById("alta-categoria").value;
 
       try {
         const res = await registrarEntradaCompleta({
@@ -971,11 +1035,13 @@ function renderFormularioAltaOEntrada(
           principio_activo: document
             .getElementById("alta-principio")
             .value.trim(),
-          categoria: document.getElementById("alta-categoria").value,
+          categoria: categoriaSeleccionada,
           unidad_medida: document.getElementById("alta-unidad").value,
           stock_minimo: document.getElementById("alta-minimo").value,
           costo_unitario: document.getElementById("alta-costo").value,
           id_rancho: ranchoDestino,
+          area:
+            state.activeAreaFilter !== "TODAS" ? state.activeAreaFilter : null,
           numero_lote: document.getElementById("alta-lote").value.trim(),
           fecha_caducidad:
             document.getElementById("alta-caducidad").value || null,
@@ -997,7 +1063,7 @@ function renderFormularioAltaOEntrada(
             "success",
           );
           await actualizarContadorAlertas();
-          procesarCodigoEscaneado(codigoInicial);
+          procesarCodigoEscaneado(codigoInicial, "MANUAL");
         }
       } catch (err) {
         mostrarToast(err.message, "error");
@@ -1030,8 +1096,8 @@ function renderFormularioAltaOEntrada(
                 "",
                 "Penicilina Procainica 100ml",
                 "Penicilina G",
-                "ANTIBIOTICO",
-                "Frasco",
+                "ANTIBIOTICOS",
+                "Frasco 100 ml",
                 "L-2026B",
                 "2027-08-15",
                 15,
@@ -1041,16 +1107,16 @@ function renderFormularioAltaOEntrada(
               ],
               [
                 "7501234567890",
-                "Ivermectina 1% 500ml",
-                "Ivermectina",
-                "DESPARASITANTE",
-                "Frasco",
-                "IV-904",
+                "Sellador Barrera Yodo 20L",
+                "Yodo",
+                "ORDENA_INSUMOS",
+                "Litro",
+                "SL-904",
                 "2028-01-20",
-                8,
-                2,
-                "Estante A",
-                320.0,
+                20,
+                5,
+                "Almacén A",
+                450.0,
               ],
             ],
             formatosMoneda: [10],
@@ -1060,10 +1126,16 @@ function renderFormularioAltaOEntrada(
             titulo: "GUÍA DE LLENADO - VETALMACÉN",
             subtitulo:
               "Usa estas claves de Categoría y Unidades de Medida en la pestaña Carga_Inventario",
-            encabezados: ["CLAVE_CATEGORIA", "DESCRIPCION", "UNIDADES_VALIDAS"],
+            encabezados: [
+              "CLAVE_CATEGORIA",
+              "DESCRIPCION",
+              "AREA_ASIGNADA",
+              "UNIDADES_VALIDAS",
+            ],
             filas: CATEGORIAS_ALMACEN.map((c, idx) => [
               c.code,
               c.label,
+              c.area,
               UNIDADES_MEDIDA[idx] || "",
             ]),
           },
@@ -1104,11 +1176,16 @@ function renderFormularioAltaOEntrada(
             const cols = (rows[i] || []).map((c) => String(c ?? "").trim());
             if (!cols[1] || !cols[5] || !cols[7]) continue;
 
+            const catExcel =
+              cols[3] ||
+              (state.activeAreaFilter === "ALMACEN"
+                ? "GENERAL"
+                : "ANTIBIOTICOS");
             filasParseadas.push({
               codigo_barras: cols[0] || `${generarCodigoInterno()}-${i}`,
               nombre: cols[1],
               principio_activo: cols[2] || "",
-              categoria: cols[3] || "ANTIBIOTICO",
+              categoria: catExcel,
               unidad_medida: cols[4] || "Pieza",
               numero_lote: cols[5],
               fecha_caducidad: cols[6] || null,
@@ -1162,6 +1239,10 @@ function renderFormularioAltaOEntrada(
           await registrarEntradaCompleta({
             ...item,
             id_rancho: ranchoDestino,
+            area:
+              state.activeAreaFilter !== "TODAS"
+                ? state.activeAreaFilter
+                : null,
             motivo_destino: "Importación masiva Excel",
             id_usuario: state.currentUser.id_usuario,
           });
@@ -1188,13 +1269,18 @@ async function renderVistaExistencias(container) {
   window.__conteoRapidoActivo = false;
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando inventario...</p>`;
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
   const esAdmin = state.currentUser && state.currentUser.rol === "ADMIN";
 
   try {
-    const lotes = await obtenerExistenciasRancho(state.activeRanchId);
+    const lotes = await obtenerExistenciasRancho(
+      state.activeRanchId,
+      state.activeAreaFilter,
+    );
 
     if (!lotes.length) {
-      container.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-slate-400">No hay existencias registradas en ${ranchoNombre}.</div>`;
+      container.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-slate-400">No hay existencias registradas en ${ranchoNombre} (${areaNombre}).</div>`;
       return;
     }
 
@@ -1202,6 +1288,7 @@ async function renderVistaExistencias(container) {
     const filas = lotes
       .map((l) => {
         const prod = l.productos_almacen || {};
+        const nombreEscapado = (prod.nombre || "").replace(/"/g, '"');
         let badgeCaducidad = `<span class="text-slate-500">${l.fecha_caducidad || "Sin caducidad"}</span>`;
         if (l.fecha_caducidad) {
           const dias = Math.ceil(
@@ -1214,9 +1301,14 @@ async function renderVistaExistencias(container) {
           }
         }
 
+        const badgeArea =
+          state.activeAreaFilter === "TODAS"
+            ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${l.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"} mr-1">${l.area || "FARMACIA"}</span>`
+            : "";
+
         const btnAdminHtml = esAdmin
           ? `
-                      <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-nombre="${(prod.nombre || "").replace(/"/g, '"')}" data-actual="${l.existencia_actual}"
+                      <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${l.area || "FARMACIA"}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
                         class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
                         ⚖️ Ajustar
                       </button>
@@ -1231,14 +1323,14 @@ async function renderVistaExistencias(container) {
             <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}">
               <td class="py-3 px-4 font-mono text-xs">${l.codigo_barras}</td>
               <td class="py-3 px-4">
-                <div class="font-semibold text-slate-800">${prod.nombre || ""}</div>
+                <div class="font-semibold text-slate-800">${badgeArea}${prod.nombre || ""}</div>
                 <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
               </td>
               <td class="py-3 px-4 text-xs">${l.numero_lote}</td>
               <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
               <td class="py-3 px-4 font-bold text-emerald-700">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
               <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                <button type="button" data-code="${l.codigo_barras}" data-nombre="${(prod.nombre || "").replace(/"/g, '"')}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
+                <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
                   class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
                   🖨️ Etiqueta
                 </button>
@@ -1249,9 +1341,14 @@ async function renderVistaExistencias(container) {
       })
       .join("");
 
+    const categoriasFiltro = CATEGORIAS_ALMACEN.filter(
+      (c) =>
+        state.activeAreaFilter === "TODAS" || c.area === state.activeAreaFilter,
+    );
+
     const opcionesFiltroCat = [
       `<option value="TODAS">Todas las categorías</option>`,
-      ...CATEGORIAS_ALMACEN.map(
+      ...categoriasFiltro.map(
         (c) => `<option value="${c.code}">${c.label}</option>`,
       ),
     ].join("");
@@ -1262,7 +1359,7 @@ async function renderVistaExistencias(container) {
           <div class="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
                 <h2 class="font-bold text-slate-800">Existencias por Lote — ${ranchoNombre}</h2>
-                <span class="text-xs text-slate-500">${lotes.length} lotes activos</span>
+                <span class="text-xs text-slate-500">${areaNombre} • ${lotes.length} lotes activos</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" id="btn-iniciar-conteo-rapido" class="bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold px-3.5 py-1.5 rounded-xl">
@@ -1355,6 +1452,7 @@ async function renderVistaExistencias(container) {
               id_lote_interno: btn.dataset.loteId,
               codigo_barras: btn.dataset.code,
               id_rancho: state.activeRanchId,
+              area: btn.dataset.area || "FARMACIA",
               existencia_anterior: actual,
               existencia_nueva: nuevaNum,
               motivo: motivo || "Conteo físico",
@@ -1377,6 +1475,7 @@ async function renderVistaExistencias(container) {
           const prod = await buscarProductoPorCodigo(
             btn.dataset.code,
             state.activeRanchId,
+            "TODAS",
           );
           if (!prod) return;
 
@@ -1661,6 +1760,7 @@ function renderModoConteoRapido(container, lotesRancho) {
           id_lote_interno: item.id_lote_interno,
           codigo_barras: item.codigo_barras,
           id_rancho: state.activeRanchId,
+          area: item.area || "FARMACIA",
           existencia_anterior: item.existencia_actual,
           existencia_nueva: item.fisico,
           motivo: "Conteo rápido con escáner",
@@ -1686,9 +1786,15 @@ function renderModoConteoRapido(container, lotesRancho) {
 async function renderVistaKardex(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando historial de movimientos...</p>`;
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
 
   try {
-    const movs = await obtenerHistorialKardex(state.activeRanchId, 150);
+    const movs = await obtenerHistorialKardex(
+      state.activeRanchId,
+      150,
+      state.activeAreaFilter,
+    );
 
     const badgeTipo = (t) => {
       if (t === "ENTRADA")
@@ -1720,7 +1826,7 @@ async function renderVistaKardex(container) {
                     <td class="py-3 px-4">${badgeTipo(m.tipo_movimiento)}</td>
                     <td class="py-3 px-4">
                         <div class="font-semibold text-slate-800">${prod.nombre || m.codigo_barras}</div>
-                        <div class="text-[11px] text-slate-400">Lote: ${lote.numero_lote || "N/A"}</div>
+                        <div class="text-[11px] text-slate-400">Lote: ${lote.numero_lote || "N/A"} ${state.activeAreaFilter === "TODAS" ? `• ${m.area || "FARMACIA"}` : ""}</div>
                     </td>
                     <td class="py-3 px-4 font-bold text-slate-900">${m.cantidad} ${prod.unidad_medida || ""}</td>
                     <td class="py-3 px-4 text-slate-600">${valorMov > 0 ? formatoMoneda(valorMov) : "-"}</td>
@@ -1735,7 +1841,7 @@ async function renderVistaKardex(container) {
             <div class="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
                     <h2 class="font-bold text-slate-800">📜 Kardex de Movimientos — ${ranchoNombre}</h2>
-                    <span class="text-xs text-slate-500">Últimos ${movs.length} movimientos registrados</span>
+                    <span class="text-xs text-slate-500">${areaNombre} • Últimos ${movs.length} movimientos registrados</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
                     <input id="filtro-kardex-txt" type="text" placeholder="Buscar producto, destino o usuario..."
@@ -1763,7 +1869,7 @@ async function renderVistaKardex(container) {
                         </tr>
                     </thead>
                     <tbody id="tbody-kardex">
-                        ${filas || '<tr><td colspan="7" class="p-6 text-center text-slate-400 text-sm">Aún no hay movimientos registrados en este rancho.</td></tr>'}
+                        ${filas || '<tr><td colspan="7" class="p-6 text-center text-slate-400 text-sm">Aún no hay movimientos registrados en esta área.</td></tr>'}
                     </tbody>
                 </table>
             </div>
@@ -1800,11 +1906,14 @@ async function renderVistaAlertas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades...</p>`;
   const { bajoStock, caducidades } = await obtenerAlertasRancho(
     state.activeRanchId,
+    state.activeAreaFilter,
   );
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
 
   const lineasWhatsapp = [
-    `*REPORTE DE FALTANTES - VETALMACÉN*`,
+    `*REPORTE DE FALTANTES - VETALMACÉN (${areaNombre.toUpperCase()})*`,
     `*Rancho:* ${ranchoNombre}`,
     `*Fecha:* ${new Date().toLocaleDateString("es-MX")}`,
     `---------------------------`,
@@ -1833,7 +1942,7 @@ async function renderVistaAlertas(container) {
           </div>`,
         )
         .join("")
-    : `<p class="text-sm text-slate-400">Todo el catálogo está por encima del stock mínimo.</p>`;
+    : `<p class="text-sm text-slate-400">Todo el catálogo de esta área está por encima del stock mínimo.</p>`;
 
   const htmlCaducidades = caducidades.length
     ? caducidades
@@ -1864,7 +1973,7 @@ async function renderVistaAlertas(container) {
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 class="font-bold text-lg text-slate-800">🚨 Productos con Bajo Stock — ${ranchoNombre}</h2>
-            <p class="text-xs text-slate-500">Artículos en nivel mínimo o agotados.</p>
+            <p class="text-xs text-slate-500">${areaNombre} • Artículos en nivel mínimo o agotados.</p>
           </div>
           ${
             bajoStock.length
@@ -1890,7 +1999,7 @@ async function renderVistaAlertas(container) {
 
   container.querySelectorAll(".btn-ir-producto").forEach((btn) => {
     btn.addEventListener("click", () =>
-      procesarCodigoEscaneado(btn.dataset.code),
+      procesarCodigoEscaneado(btn.dataset.code, "MANUAL"),
     );
   });
 }
@@ -1899,9 +2008,14 @@ async function renderVistaAlertas(container) {
 // VISTA 6: EXPORTACIÓN EXCEL (.XLSX) CON DISEÑO Y COLA OFFLINE
 // ============================================================================
 async function renderVistaSincronizacion(container) {
-  const pendientes = await obtenerMovimientosPendientes(state.activeRanchId);
+  const pendientes = await obtenerMovimientosPendientes(
+    state.activeRanchId,
+    state.activeAreaFilter,
+  );
   const offlineCount = cargarColaOffline().length;
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
 
   container.innerHTML = `
     <div class="space-y-4">
@@ -1917,7 +2031,7 @@ async function renderVistaSincronizacion(container) {
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="font-bold text-lg text-slate-800">Exportar Reporte Excel — ${ranchoNombre}</h2>
-          <p class="text-sm text-slate-500">Descarga los movimientos registrados junto con el corte actual de existencias en formato Excel (.xlsx).</p>
+          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos registrados junto con el corte actual de existencias en formato Excel (.xlsx).</p>
         </div>
         <button id="btn-exportar-csv"
           class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-3 rounded-xl text-sm">
@@ -1935,7 +2049,10 @@ async function renderVistaSincronizacion(container) {
   const btnExportar = document.getElementById("btn-exportar-csv");
   if (btnExportar) {
     btnExportar.addEventListener("click", async () => {
-      const lotesActuales = await obtenerExistenciasRancho(state.activeRanchId);
+      const lotesActuales = await obtenerExistenciasRancho(
+        state.activeRanchId,
+        state.activeAreaFilter,
+      );
 
       const filasMovs = pendientes.map((m) => {
         const prod = m.productos_almacen || {};
@@ -1943,6 +2060,7 @@ async function renderVistaSincronizacion(container) {
         return [
           m.id_movimiento,
           ranchoNombre,
+          m.area || "FARMACIA",
           new Date(m.fecha_movimiento).toLocaleString("es-MX"),
           m.tipo_movimiento,
           m.codigo_barras,
@@ -1961,6 +2079,7 @@ async function renderVistaSincronizacion(container) {
         const cant = Number(l.existencia_actual || 0);
         return [
           l.codigo_barras,
+          l.area || "FARMACIA",
           prod.nombre || "",
           prod.principio_activo || "",
           prod.categoria || "",
@@ -1975,15 +2094,16 @@ async function renderVistaSincronizacion(container) {
       });
 
       descargarExcelEstilizado({
-        nombreArchivo: `VetAlmacen_${state.activeRanchId}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        nombreArchivo: `VetAlmacen_${state.activeRanchId}_${state.activeAreaFilter}_${new Date().toISOString().slice(0, 10)}.xlsx`,
         hojas: [
           {
             nombreHoja: "Movimientos",
-            titulo: `REPORTE DE MOVIMIENTOS - ${ranchoNombre.toUpperCase()}`,
+            titulo: `REPORTE DE MOVIMIENTOS - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
             subtitulo: `Usuario: ${state.currentUser.nombre} • Movimientos exportados: ${pendientes.length}`,
             encabezados: [
               "ID",
               "Rancho",
+              "Área",
               "Fecha",
               "Tipo",
               "Código",
@@ -2000,6 +2120,7 @@ async function renderVistaSincronizacion(container) {
                   [
                     "-",
                     ranchoNombre,
+                    state.activeAreaFilter,
                     "-",
                     "SIN PENDIENTES",
                     "-",
@@ -2014,10 +2135,11 @@ async function renderVistaSincronizacion(container) {
           },
           {
             nombreHoja: "Existencias_Corte",
-            titulo: `INVENTARIO ACTUAL - ${ranchoNombre.toUpperCase()}`,
+            titulo: `INVENTARIO ACTUAL - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
             subtitulo: `Corte de existencias al ${new Date().toLocaleString("es-MX")}`,
             encabezados: [
               "Código",
+              "Área",
               "Producto",
               "Principio Activo",
               "Categoría",
@@ -2030,7 +2152,7 @@ async function renderVistaSincronizacion(container) {
               "Valor Total",
             ],
             filas: filasStock,
-            formatosMoneda: [9, 10],
+            formatosMoneda: [10, 11],
           },
         ],
       });
@@ -2065,6 +2187,8 @@ async function renderVistaGlobalAdmin(container) {
     const mapaProd = new Map(productos.map((p) => [p.codigo_barras, p]));
 
     let valorInventarioGlobal = 0;
+    let valorFarmaciaGlobal = 0;
+    let valorAlmacenGlobal = 0;
     let gastoConsumo30d = 0;
     let perdidaMerma30d = 0;
     const consumoPorArea = {};
@@ -2072,10 +2196,11 @@ async function renderVistaGlobalAdmin(container) {
 
     for (const l of lotes) {
       const p = mapaProd.get(l.codigo_barras);
-      if (p) {
-        valorInventarioGlobal +=
-          Number(l.existencia_actual) * Number(p.costo_unitario || 0);
-      }
+      const importe =
+        Number(l.existencia_actual) * Number(p ? p.costo_unitario || 0 : 0);
+      valorInventarioGlobal += importe;
+      if ((l.area || "FARMACIA") === "ALMACEN") valorAlmacenGlobal += importe;
+      else valorFarmaciaGlobal += importe;
     }
 
     for (const m of movsRecientes) {
@@ -2117,13 +2242,26 @@ async function renderVistaGlobalAdmin(container) {
     const tarjetasRanchos = ranchKeys
       .map((rKey) => {
         const lotesRancho = lotes.filter((l) => l.id_rancho === rKey);
-        const valorRancho = lotesRancho.reduce((acc, l) => {
-          const p = mapaProd.get(l.codigo_barras);
-          return (
-            acc +
-            Number(l.existencia_actual) * Number(p ? p.costo_unitario || 0 : 0)
-          );
-        }, 0);
+        const valFarm = lotesRancho
+          .filter((l) => (l.area || "FARMACIA") === "FARMACIA")
+          .reduce((acc, l) => {
+            const p = mapaProd.get(l.codigo_barras);
+            return (
+              acc +
+              Number(l.existencia_actual) *
+                Number(p ? p.costo_unitario || 0 : 0)
+            );
+          }, 0);
+        const valAlm = lotesRancho
+          .filter((l) => l.area === "ALMACEN")
+          .reduce((acc, l) => {
+            const p = mapaProd.get(l.codigo_barras);
+            return (
+              acc +
+              Number(l.existencia_actual) *
+                Number(p ? p.costo_unitario || 0 : 0)
+            );
+          }, 0);
 
         const bajos = productos.filter((p) => {
           const tot = lotesRancho
@@ -2150,8 +2288,8 @@ async function renderVistaGlobalAdmin(container) {
                             ${esActivo ? '<span class="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">ACTIVO</span>' : ""}
                         </div>
                         <div class="mt-2 text-xs text-slate-500 space-y-1">
-                            <div>💰 Valor Stock: <b class="text-emerald-700">${formatoMoneda(valorRancho)}</b></div>
-                            <div>📦 Lotes activos: <b class="text-slate-800">${lotesRancho.length}</b></div>
+                            <div>💊 Farmacia: <b class="text-emerald-700">${formatoMoneda(valFarm)}</b></div>
+                            <div>📦 Almacén: <b class="text-amber-700">${formatoMoneda(valAlm)}</b></div>
                             <div>🚨 Bajo stock: <b class="${bajos > 0 ? "text-red-600" : "text-emerald-600"}">${bajos}</b></div>
                             <div>⏳ Caducidad ≤30d: <b class="${proxCad > 0 ? "text-amber-600" : "text-slate-700"}">${proxCad}</b></div>
                         </div>
@@ -2185,7 +2323,10 @@ async function renderVistaGlobalAdmin(container) {
         return `
                 <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
                     <td class="py-3 px-4">
-                        <div class="font-bold text-slate-900">${p.nombre}</div>
+                        <div class="font-bold text-slate-900">
+                            <span class="text-[10px] px-1.5 py-0.5 rounded mr-1 ${p.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${p.area || "FARMACIA"}</span>
+                            ${p.nombre}
+                        </div>
                         <div class="text-[11px] text-slate-400 font-mono">${p.codigo_barras} • ${p.unidad_medida} • Costo: ${formatoMoneda(p.costo_unitario)}</div>
                     </td>
                     ${celdasRanchos}
@@ -2199,21 +2340,26 @@ async function renderVistaGlobalAdmin(container) {
         <div class="space-y-6">
             <div>
                 <h2 class="font-bold text-xl text-slate-900">🏢 Tablero Global y Reportes de Consumo y Costos (Admin)</h2>
-                <p class="text-xs text-slate-500">Valorización de almacenes, consumo de los últimos 30 días y comparativo multi-rancho.</p>
+                <p class="text-xs text-slate-500">Valorización separada de Farmacia y Almacén, consumo de los últimos 30 días y comparativo multi-rancho.</p>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="bg-slate-900 text-white p-5 rounded-2xl shadow-sm">
-                    <span class="text-xs text-slate-400 uppercase font-semibold">Valor Inventario Actual (4 Ranchos)</span>
-                    <div class="text-2xl font-extrabold text-emerald-400 mt-1">${formatoMoneda(valorInventarioGlobal)}</div>
+                    <span class="text-xs text-slate-400 uppercase font-semibold">Inventario Total Global</span>
+                    <div class="text-2xl font-extrabold text-white mt-1">${formatoMoneda(valorInventarioGlobal)}</div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-emerald-200">
+                    <span class="text-xs text-emerald-700 uppercase font-semibold">💊 Valor Farmacia (4 Ranchos)</span>
+                    <div class="text-2xl font-extrabold text-emerald-600 mt-1">${formatoMoneda(valorFarmaciaGlobal)}</div>
+                </div>
+                <div class="bg-white p-5 rounded-2xl shadow-sm border border-amber-200">
+                    <span class="text-xs text-amber-700 uppercase font-semibold">📦 Valor Almacén (4 Ranchos)</span>
+                    <div class="text-2xl font-extrabold text-amber-600 mt-1">${formatoMoneda(valorAlmacenGlobal)}</div>
                 </div>
                 <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-                    <span class="text-xs text-slate-500 uppercase font-semibold">Consumo Operativo (Últimos 30 días)</span>
-                    <div class="text-2xl font-extrabold text-slate-900 mt-1">${formatoMoneda(gastoConsumo30d)}</div>
-                </div>
-                <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
-                    <span class="text-xs text-slate-500 uppercase font-semibold">Mermas / Caducados (Últimos 30 días)</span>
-                    <div class="text-2xl font-extrabold text-red-600 mt-1">${formatoMoneda(perdidaMerma30d)}</div>
+                    <span class="text-xs text-slate-500 uppercase font-semibold">Consumo / Mermas (30 días)</span>
+                    <div class="text-lg font-extrabold text-slate-900 mt-1">${formatoMoneda(gastoConsumo30d)}</div>
+                    <div class="text-xs font-semibold text-red-600">Merma: ${formatoMoneda(perdidaMerma30d)}</div>
                 </div>
             </div>
 
@@ -2249,7 +2395,7 @@ async function renderVistaGlobalAdmin(container) {
                 </div>
 
                 <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
-                    <h3 class="font-bold text-sm text-slate-800">🏆 Top 5 Medicamentos Más Consumidos (30 días)</h3>
+                    <h3 class="font-bold text-sm text-slate-800">🏆 Top 5 Productos Más Consumidos (30 días)</h3>
                     ${
                       topProds.length
                         ? topProds
@@ -2309,11 +2455,11 @@ async function renderVistaGlobalAdmin(container) {
           JSON.stringify(state.currentUser),
         );
 
-        const nombre = RANCH_NAMES[nuevoRancho] || nuevoRancho;
-        document.getElementById("pc-rancho-badge").textContent = nombre;
-        document.getElementById("mob-rancho-badge").textContent = nombre;
-
-        mostrarToast(`Cambiado a ${nombre}`, "success");
+        actualizarBadgesCabecera();
+        mostrarToast(
+          `Cambiado a ${RANCH_NAMES[nuevoRancho] || nuevoRancho}`,
+          "success",
+        );
         await actualizarContadorAlertas();
         renderVistaGlobalAdmin(container);
       });
