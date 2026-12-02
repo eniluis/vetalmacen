@@ -203,9 +203,12 @@
             id="select-admin-area"
             class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
           >
-            <option value="TODAS">🌐 Todo (Farmacia + Almacén)</option>
+            <option value="TODAS">
+              🌐 Todo (Farmacia + Almacén + Mantenimiento)
+            </option>
             <option value="FARMACIA">💊 Solo Farmacia Veterinaria</option>
             <option value="ALMACEN">📦 Solo Almacén General</option>
+            <option value="MANTENIMIENTO">🛠️ Solo Mantenimiento</option>
           </select>
         </div>
 
@@ -269,7 +272,7 @@
       </nav>
     </div>
 
-    <script type="module" src="./js/app.js?v=12"></script>
+    <script type="module" src="./js/app.js?v=14"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js");

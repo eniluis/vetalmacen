@@ -160,7 +160,7 @@ export async function registrarEntradaCompleta(datos) {
     p_principio_activo: datos.principio_activo || null,
     p_categoria: datos.categoria,
     p_unidad_medida: datos.unidad_medida,
-    p_stock_minimo: Number(datos.stock_minimo || 1),
+    p_stock_minimo: Number(datos.stock_minimo || 2),
     p_id_rancho: datos.id_rancho,
     p_numero_lote: datos.numero_lote,
     p_fecha_caducidad: datos.fecha_caducidad || null,
@@ -204,6 +204,7 @@ export async function registrarSalidaOMerma(datos) {
     codigo_barras: datos.codigo_barras,
     id_lote_interno: Number(datos.id_lote_interno),
     id_rancho: datos.id_rancho,
+    area: datos.area || state.activeAreaFilter || "FARMACIA",
     tipo_movimiento: datos.tipo_movimiento,
     cantidad: Number(datos.cantidad),
     motivo_destino: datos.motivo_destino,
@@ -228,6 +229,56 @@ export async function registrarSalidaOMerma(datos) {
     ) {
       encolarOperacionOffline("SALIDA_INSERT", insertPayload);
       return { offline: true };
+    }
+    throw err;
+  }
+}
+
+export async function registrarValeSalidaMultiple({
+  items,
+  id_rancho,
+  tipo_movimiento,
+  motivo_destino,
+  id_usuario,
+}) {
+  if (!items || !items.length) {
+    throw new Error("El vale no tiene productos agregados.");
+  }
+
+  const d = new Date();
+  const folio = `VALE-${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const motivoConFolio = `[${folio}] ${motivo_destino}`;
+
+  const payloads = items.map((item) => ({
+    uuid_movimiento: crypto.randomUUID(),
+    codigo_barras: item.codigo_barras,
+    id_lote_interno: Number(item.id_lote_interno),
+    id_rancho,
+    area: item.area || state.activeAreaFilter || "FARMACIA",
+    tipo_movimiento,
+    cantidad: Number(item.cantidad),
+    motivo_destino: motivoConFolio,
+    id_usuario,
+  }));
+
+  if (!navigator.onLine) {
+    payloads.forEach((p) => encolarOperacionOffline("SALIDA_INSERT", p));
+    return { offline: true, folio, total: payloads.length };
+  }
+
+  try {
+    const { error } = await supabase
+      .from("movimientos_inventario")
+      .insert(payloads);
+    if (error) throw error;
+    return { offline: false, folio, total: payloads.length };
+  } catch (err) {
+    if (
+      !navigator.onLine ||
+      (err && err.message && err.message.includes("Failed to fetch"))
+    ) {
+      payloads.forEach((p) => encolarOperacionOffline("SALIDA_INSERT", p));
+      return { offline: true, folio, total: payloads.length };
     }
     throw err;
   }
@@ -279,6 +330,7 @@ export async function registrarTraspasoEntreRanchos({
       codigo_barras: producto.codigo_barras,
       id_lote_interno: Number(id_lote_interno),
       id_rancho: rancho_origen,
+      area: producto.area || state.activeAreaFilter || "FARMACIA",
       tipo_movimiento: "SALIDA",
       cantidad: cantNum,
       motivo_destino: `Traspaso enviado a ${nombreDestino}${extraNota}`,
@@ -295,7 +347,7 @@ export async function registrarTraspasoEntreRanchos({
       p_principio_activo: producto.principio_activo || null,
       p_categoria: producto.categoria,
       p_unidad_medida: producto.unidad_medida,
-      p_stock_minimo: Number(producto.stock_minimo || 1),
+      p_stock_minimo: Number(producto.stock_minimo || 2),
       p_id_rancho: rancho_destino,
       p_numero_lote: loteOrigen.numero_lote,
       p_fecha_caducidad: loteOrigen.fecha_caducidad || null,
@@ -313,6 +365,7 @@ export async function ajustarStockLoteAdmin({
   id_lote_interno,
   codigo_barras,
   id_rancho,
+  area,
   existencia_anterior,
   existencia_nueva,
   motivo,
@@ -337,6 +390,7 @@ export async function ajustarStockLoteAdmin({
     codigo_barras,
     id_lote_interno: Number(id_lote_interno),
     id_rancho,
+    area: area || state.activeAreaFilter || "FARMACIA",
     tipo_movimiento: "AJUSTE",
     cantidad: Math.abs(diferencia),
     motivo_destino: `Ajuste físico Admin (${anterior} → ${nueva}): ${motivo || "Conteo físico"}`,
