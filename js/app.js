@@ -38,6 +38,7 @@ import { mostrarToast } from "./ui.js?v=13";
 
 let scanner = null;
 const valeSalidaItems = [];
+let modoPistoleoDirecto = false;
 
 document.addEventListener("DOMContentLoaded", async () => {
   cargarColaOffline();
@@ -396,16 +397,54 @@ function descargarExcelEstilizado({ nombreArchivo, hojas }) {
 }
 
 // ============================================================================
-// VISTA 1: ESCÁNER, VALE DE SALIDA MÚLTIPLE, MERMAS Y TRASPASOS
+// VISTA 1: ESCÁNER, VALE DE SALIDA MÚLTIPLE, PISTOLEO DIRECTO Y TRASPASOS
 // ============================================================================
+function agregarItemAlCarritoInterno(producto, loteObj, cantidadVal) {
+  const loteId = Number(loteObj.id_lote_interno);
+  const stockLote = Number(loteObj.existencia_actual || 0);
+  const idxExistente = valeSalidaItems.findIndex(
+    (it) =>
+      it.codigo_barras === producto.codigo_barras &&
+      Number(it.id_lote_interno) === loteId,
+  );
+  const yaEnVale =
+    idxExistente >= 0 ? Number(valeSalidaItems[idxExistente].cantidad) : 0;
+
+  if (yaEnVale + cantidadVal > stockLote) {
+    mostrarToast(
+      `Stock insuficiente en ese lote (Disp: ${stockLote}, ya en vale: ${yaEnVale}).`,
+      "error",
+    );
+    return false;
+  }
+
+  if (idxExistente >= 0) {
+    valeSalidaItems[idxExistente].cantidad += cantidadVal;
+  } else {
+    valeSalidaItems.push({
+      codigo_barras: producto.codigo_barras,
+      nombre: producto.nombre,
+      area: producto.area || state.activeAreaFilter,
+      unidad_medida: producto.unidad_medida,
+      id_lote_interno: loteId,
+      numero_lote: loteObj.numero_lote,
+      existencia_actual: stockLote,
+      cantidad: cantidadVal,
+    });
+  }
+
+  renderCarritoValeSalida();
+  return true;
+}
+
 function renderCarritoValeSalida() {
   const box = document.getElementById("vale-carrito-container");
   if (!box) return;
 
   if (!valeSalidaItems.length) {
     box.innerHTML = `
-      <div class="bg-white p-4 rounded-2xl border border-dashed border-slate-300 text-center text-xs text-slate-400">
-        🛒 <b>Vale de salida vacío:</b> Escanea un producto arriba y presiona <b>"+ Agregar al Vale"</b> para sacar varios artículos juntos.
+      <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
+        🛒 <b>Vale de salida vacío:</b> Escanea un producto arriba y presiona <b>"+ Agregar al Vale"</b> (o activa <b>⚡ Pistoleo directo</b>) para sacar varios artículos juntos.
       </div>`;
     return;
   }
@@ -417,66 +456,70 @@ function renderCarritoValeSalida() {
   const filas = valeSalidaItems
     .map(
       (item, idx) => `
-      <div class="py-2.5 px-3 flex items-center justify-between gap-2 border-b border-slate-100 last:border-0">
+      <div class="py-3 px-4 flex items-center justify-between gap-3 border-b border-slate-100 last:border-0 hover:bg-slate-50">
         <div class="min-w-0 flex-1">
-          <div class="font-bold text-xs text-slate-900 truncate">${item.nombre}</div>
-          <div class="text-[11px] text-slate-500 font-mono">
-            ${item.codigo_barras} • Lote: ${item.numero_lote} (Disp: ${item.existencia_actual})
+          <div class="font-bold text-sm text-slate-900 truncate">${item.nombre}</div>
+          <div class="text-xs text-slate-500 font-mono">
+            ${item.codigo_barras} • Lote: ${item.numero_lote} • Disponible: ${item.existencia_actual}
           </div>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-2">
           <input type="number" step="0.01" min="0.01" max="${item.existencia_actual}"
             value="${item.cantidad}" data-vale-idx="${idx}"
-            class="inp-vale-cant w-20 text-right font-bold text-xs border border-slate-300 rounded-lg px-2 py-1" />
-          <span class="text-[11px] text-slate-500 w-12 truncate">${item.unidad_medida}</span>
+            class="inp-vale-cant w-24 text-right font-bold text-sm border border-slate-300 rounded-xl px-2.5 py-1.5" />
+          <span class="text-xs text-slate-500 w-16 truncate">${item.unidad_medida}</span>
           <button type="button" data-vale-del="${idx}"
-            class="btn-vale-del text-red-600 hover:bg-red-50 rounded-lg px-2 py-1 font-bold text-xs">✕</button>
+            class="btn-vale-del text-red-600 hover:bg-red-50 rounded-xl px-2.5 py-1.5 font-bold text-sm">✕</button>
         </div>
       </div>`,
     )
     .join("");
 
   box.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-sm border-2 border-emerald-500 overflow-hidden">
-      <div class="bg-emerald-600 text-white px-4 py-2.5 flex items-center justify-between">
-        <span class="font-bold text-sm">🛒 Vale de Salida (${valeSalidaItems.length} producto${valeSalidaItems.length === 1 ? "" : "s"})</span>
-        <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-2.5 py-1 rounded-lg">
-          Vaciar
+    <div class="bg-white rounded-2xl shadow-md border-2 border-emerald-500 overflow-hidden">
+      <div class="bg-emerald-600 text-white px-5 py-3 flex items-center justify-between">
+        <span class="font-bold text-base">🛒 Vale de Salida Múltiple (${valeSalidaItems.length} producto${valeSalidaItems.length === 1 ? "" : "s"})</span>
+        <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg font-semibold">
+          Vaciar lista
         </button>
       </div>
 
-      <div class="max-h-60 overflow-y-auto divide-y divide-slate-100">
-        ${filas}
+      <div class="grid grid-cols-1 lg:grid-cols-12">
+        <div class="lg:col-span-7 max-h-80 overflow-y-auto divide-y divide-slate-100 border-b lg:border-b-0 lg:border-r border-slate-200">
+          ${filas}
+        </div>
+
+        <form id="form-confirmar-vale-multiple" class="lg:col-span-5 p-5 bg-slate-50 flex flex-col justify-between gap-4">
+          <div class="space-y-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Tipo de Salida</label>
+                <select id="vale-tipo" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
+                  <option value="SALIDA">Salida / Consumo Interno</option>
+                  <option value="MERMA">Merma / Caducado</option>
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">Área Destino</label>
+                <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
+                  ${opcionesDestino}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Corral / Médico / Chofer (Para todo el vale)</label>
+              <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega a médico Alberto"
+                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+            </div>
+          </div>
+
+          <button type="submit" id="btn-confirmar-vale-submit"
+            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl text-sm shadow-sm">
+            ✅ Confirmar Salida de ${valeSalidaItems.length} Producto(s)
+          </button>
+        </form>
       </div>
-
-      <form id="form-confirmar-vale-multiple" class="p-4 bg-slate-50 border-t border-slate-200 space-y-3">
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-          <div>
-            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tipo de Salida</label>
-            <select id="vale-tipo" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
-              <option value="SALIDA">Salida / Consumo Interno</option>
-              <option value="MERMA">Merma / Caducado</option>
-            </select>
-          </div>
-          <div>
-            <label class="block text-[11px] font-semibold text-slate-600 mb-1">Área Destino</label>
-            <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold">
-              ${opcionesDestino}
-            </select>
-          </div>
-        </div>
-
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Detalle / Corral / Médico / Chofer (Para todo el vale)</label>
-          <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega a médico Alberto"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
-        </div>
-
-        <button type="submit" id="btn-confirmar-vale-submit"
-          class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-xl text-sm shadow-sm">
-          ✅ Confirmar Salida de ${valeSalidaItems.length} Producto(s)
-        </button>
-      </form>
     </div>
   `;
 
@@ -567,7 +610,6 @@ function renderVistaEscaner(container) {
     AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
   container.innerHTML = `
     <div class="space-y-6">
-      <!-- FILA SUPERIOR: Lector a la izquierda (5 cols) + Producto activo a la derecha (7 cols) -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div class="lg:col-span-5 space-y-4">
           <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
@@ -580,6 +622,21 @@ function renderVistaEscaner(container) {
                 Activar Cámara
               </button>
             </div>
+
+            <!-- INTERRUPTOR DE PISTOLEO DIRECTO AL VALE -->
+            <label for="chk-pistoleo-directo" class="mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition ${modoPistoleoDirecto ? "bg-amber-50 border-amber-400 text-amber-950" : "bg-slate-50 border-slate-200 text-slate-700"}">
+              <div class="flex items-center gap-2">
+                <input id="chk-pistoleo-directo" type="checkbox" ${modoPistoleoDirecto ? "checked" : ""}
+                  class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
+                <div>
+                  <span class="text-xs font-bold block leading-tight">⚡ Pistoleo directo (+1 al vale)</span>
+                  <span class="text-[10px] text-slate-500">Cada escaneo agrega 1 pza sin dar clic en Agregar</span>
+                </div>
+              </div>
+              <span id="badge-pistoleo-estado" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${modoPistoleoDirecto ? "bg-amber-400 text-slate-950" : "bg-slate-200 text-slate-600"}">
+                ${modoPistoleoDirecto ? "ACTIVO" : "OFF"}
+              </span>
+            </label>
             
             <div id="reader" class="w-full overflow-hidden rounded-xl bg-slate-900 min-h-[180px] flex items-center justify-center text-slate-400 text-xs text-center px-4">
               Cámara en espera (en PC usa tu pistola láser directo)
@@ -603,12 +660,38 @@ function renderVistaEscaner(container) {
         </div>
       </div>
 
-      <!-- FILA INFERIOR DE ANCHO COMPLETO (12 cols): Vale de Salida Múltiple debajo del lector -->
       <div id="vale-carrito-container" class="w-full"></div>
     </div>
   `;
 
   renderCarritoValeSalida();
+
+  const chkPistoleo = document.getElementById("chk-pistoleo-directo");
+  if (chkPistoleo) {
+    chkPistoleo.addEventListener("change", (e) => {
+      modoPistoleoDirecto = e.target.checked;
+      const badge = document.getElementById("badge-pistoleo-estado");
+      const label = chkPistoleo.closest("label");
+      if (modoPistoleoDirecto) {
+        badge.textContent = "ACTIVO";
+        badge.className =
+          "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950";
+        label.className =
+          "mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition bg-amber-50 border-amber-400 text-amber-950";
+        mostrarToast(
+          "⚡ Pistoleo directo activado: cada escaneo sumará +1 al vale.",
+          "info",
+        );
+      } else {
+        badge.textContent = "OFF";
+        badge.className =
+          "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600";
+        label.className =
+          "mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition bg-slate-50 border-slate-200 text-slate-700";
+      }
+      document.getElementById("input-buscar-nombre")?.blur();
+    });
+  }
 
   const btnCam = document.getElementById("btn-toggle-cam");
   btnCam.addEventListener("click", async () => {
@@ -670,6 +753,7 @@ function renderVistaEscaner(container) {
       }
     });
 }
+
 function generarUrlWhatsappReorden(producto, stockActual) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
   const texto = [
@@ -702,8 +786,10 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     await cambiarVista("escaner");
   }
 
+  // Si NO está el pistoleo directo y ya tenemos el mismo producto abierto, sumar +1 en el input
   const inputCantActual = document.getElementById("mov-cantidad");
   if (
+    !modoPistoleoDirecto &&
     inputCantActual &&
     state.selectedProduct &&
     state.selectedProduct.codigo_barras === codigo
@@ -727,7 +813,6 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
 
   const panel = document.getElementById("scan-result-panel");
   panel.innerHTML = `<div class="bg-white p-6 rounded-2xl shadow-sm text-center text-slate-500">Consultando código <b>${codigo}</b>...</div>`;
-  panel.scrollIntoView({ behavior: "smooth", block: "start" });
 
   try {
     const producto = await buscarProductoPorCodigo(
@@ -752,6 +837,35 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
         const inpNombre = document.getElementById("alta-nombre");
         if (inpNombre) inpNombre.focus();
       }, 150);
+      return;
+    }
+
+    // MODO PISTOLEO DIRECTO: si viene del escáner y tiene lote disponible, agregar +1 directo al vale
+    if (
+      modoPistoleoDirecto &&
+      source !== "MANUAL" &&
+      producto.lotes.length > 0
+    ) {
+      const primerLote = producto.lotes[0];
+      const agregado = agregarItemAlCarritoInterno(producto, primerLote, 1);
+      if (agregado) {
+        const enValeActual = valeSalidaItems.find(
+          (it) =>
+            it.codigo_barras === producto.codigo_barras &&
+            Number(it.id_lote_interno) === Number(primerLote.id_lote_interno),
+        );
+        mostrarToast(
+          `⚡ +1 ${producto.nombre} en el vale (Total: ${enValeActual ? enValeActual.cantidad : 1} ${producto.unidad_medida})`,
+          "success",
+        );
+      }
+      state.selectedProduct = null;
+      panel.innerHTML = `
+        <div class="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-center space-y-1">
+          <div class="text-sm font-bold text-emerald-900">⚡ Agregado al vale: ${producto.nombre}</div>
+          <div class="text-xs text-emerald-700">Sigue escaneando el siguiente producto con tu pistola láser...</div>
+        </div>
+      `;
       return;
     }
 
@@ -930,41 +1044,13 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
             return;
           }
 
-          const stockLote = Number(loteObj.existencia_actual || 0);
-          const idxExistente = valeSalidaItems.findIndex(
-            (it) =>
-              it.codigo_barras === producto.codigo_barras &&
-              Number(it.id_lote_interno) === loteId,
+          const ok = agregarItemAlCarritoInterno(
+            producto,
+            loteObj,
+            cantidadVal,
           );
-          const yaEnVale =
-            idxExistente >= 0
-              ? Number(valeSalidaItems[idxExistente].cantidad)
-              : 0;
+          if (!ok) return;
 
-          if (yaEnVale + cantidadVal > stockLote) {
-            mostrarToast(
-              `Stock insuficiente en ese lote (Disp: ${stockLote}, ya en vale: ${yaEnVale}).`,
-              "error",
-            );
-            return;
-          }
-
-          if (idxExistente >= 0) {
-            valeSalidaItems[idxExistente].cantidad += cantidadVal;
-          } else {
-            valeSalidaItems.push({
-              codigo_barras: producto.codigo_barras,
-              nombre: producto.nombre,
-              area: producto.area || state.activeAreaFilter,
-              unidad_medida: producto.unidad_medida,
-              id_lote_interno: loteId,
-              numero_lote: loteObj.numero_lote,
-              existencia_actual: stockLote,
-              cantidad: cantidadVal,
-            });
-          }
-
-          renderCarritoValeSalida();
           mostrarToast(
             `Agregado al vale: ${cantidadVal} ${producto.unidad_medida} de ${producto.nombre}`,
             "success",
