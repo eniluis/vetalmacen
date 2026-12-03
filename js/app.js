@@ -1,38 +1,38 @@
 // js/app.js
 import {
-  RANCH_NAMES,
-  AREA_NAMES,
-  COMPRAS_WHATSAPP,
-  CATEGORIAS_ALMACEN,
-  AREAS_DESTINO_SALIDA,
-  UNIDADES_MEDIDA,
-  state,
+    RANCH_NAMES,
+    AREA_NAMES,
+    COMPRAS_WHATSAPP,
+    CATEGORIAS_ALMACEN,
+    AREAS_DESTINO_SALIDA,
+    UNIDADES_MEDIDA,
+    state,
 } from "./config.js?v=13";
 import {
-  cargarRanchosActivos,
-  iniciarSesionConPin,
-  restaurarSesion,
-  cerrarSesion,
+    cargarRanchosActivos,
+    iniciarSesionConPin,
+    restaurarSesion,
+    cerrarSesion,
 } from "./auth.js?v=13";
 import { DualScanner } from "./scanner.js?v=13";
 import {
-  cargarColaOffline,
-  sincronizarColaOffline,
-  generarCodigoInterno,
-  buscarProductoPorCodigo,
-  buscarProductosPorNombre,
-  registrarEntradaCompleta,
-  registrarSalidaOMerma,
-  registrarValeSalidaMultiple,
-  registrarTraspasoEntreRanchos,
-  ajustarStockLoteAdmin,
-  actualizarProductoCatalogo,
-  obtenerExistenciasRancho,
-  obtenerHistorialKardex,
-  obtenerAlertasRancho,
-  obtenerMovimientosPendientes,
-  marcarMovimientosExportados,
-  obtenerResumenGlobalRanchos,
+    cargarColaOffline,
+    sincronizarColaOffline,
+    generarCodigoInterno,
+    buscarProductoPorCodigo,
+    buscarProductosPorNombre,
+    registrarEntradaCompleta,
+    registrarSalidaOMerma,
+    registrarValeSalidaMultiple,
+    registrarTraspasoEntreRanchos,
+    ajustarStockLoteAdmin,
+    actualizarProductoCatalogo,
+    obtenerExistenciasRancho,
+    obtenerHistorialKardex,
+    obtenerAlertasRancho,
+    obtenerMovimientosPendientes,
+    marcarMovimientosExportados,
+    obtenerResumenGlobalRanchos,
 } from "./inventory.js?v=14";
 import { mostrarToast } from "./ui.js?v=13";
 
@@ -40,224 +40,222 @@ let scanner = null;
 const valeSalidaItems = [];
 let modoPistoleoDirecto = false;
 
-document.addEventListener("DOMContentLoaded", async () => {
-  cargarColaOffline();
-  configurarListenersRed();
-  await inicializarLogin();
+document.addEventListener("DOMContentLoaded", async() => {
+    cargarColaOffline();
+    configurarListenersRed();
+    await inicializarLogin();
 
-  const sesion = restaurarSesion();
-  if (sesion) {
-    mostrarApp(sesion);
-    await intentarSincronizarOffline();
-  }
+    const sesion = restaurarSesion();
+    if (sesion) {
+        mostrarApp(sesion);
+        await intentarSincronizarOffline();
+    }
 });
 
 function configurarListenersRed() {
-  window.addEventListener("online", async () => {
-    state.isOnline = true;
-    await intentarSincronizarOffline();
-  });
+    window.addEventListener("online", async() => {
+        state.isOnline = true;
+        await intentarSincronizarOffline();
+    });
 
-  window.addEventListener("offline", () => {
-    state.isOnline = false;
-    mostrarToast("Modo sin conexión activado", "warning");
-  });
+    window.addEventListener("offline", () => {
+        state.isOnline = false;
+        mostrarToast("Modo sin conexión activado", "warning");
+    });
 }
 
 async function intentarSincronizarOffline() {
-  const subidos = await sincronizarColaOffline();
-  if (subidos > 0) {
-    mostrarToast(
-      `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
-      "success",
-    );
-    await actualizarContadorAlertas();
-    if (state.activeView === "existencias")
-      renderVistaExistencias(document.getElementById("view-container"));
-    if (state.activeView === "sincronizacion")
-      renderVistaSincronizacion(document.getElementById("view-container"));
-  }
+    const subidos = await sincronizarColaOffline();
+    if (subidos > 0) {
+        mostrarToast(
+            `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
+            "success",
+        );
+        await actualizarContadorAlertas();
+        if (state.activeView === "existencias")
+            renderVistaExistencias(document.getElementById("view-container"));
+        if (state.activeView === "sincronizacion")
+            renderVistaSincronizacion(document.getElementById("view-container"));
+    }
 }
 
 async function inicializarLogin() {
-  const selectRancho = document.getElementById("select-rancho");
-  const formLogin = document.getElementById("login-form");
-  const errorBox = document.getElementById("login-error");
+    const selectRancho = document.getElementById("select-rancho");
+    const formLogin = document.getElementById("login-form");
+    const errorBox = document.getElementById("login-error");
 
-  const ranchos = await cargarRanchosActivos();
-  selectRancho.innerHTML = ranchos
-    .map(
-      (r) =>
-        `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
-    )
-    .join("");
+    const ranchos = await cargarRanchosActivos();
+    selectRancho.innerHTML = ranchos
+        .map(
+            (r) =>
+            `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
+        )
+        .join("");
 
-  formLogin.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    errorBox.classList.add("hidden");
-    const idRancho = selectRancho.value;
-    const pin = document.getElementById("input-pin").value;
+    formLogin.addEventListener("submit", async(e) => {
+        e.preventDefault();
+        errorBox.classList.add("hidden");
+        const idRancho = selectRancho.value;
+        const pin = document.getElementById("input-pin").value;
 
-    try {
-      const sesion = await iniciarSesionConPin(idRancho, pin);
-      mostrarApp(sesion);
-    } catch (err) {
-      errorBox.textContent = err.message;
-      errorBox.classList.remove("hidden");
-    }
-  });
+        try {
+            const sesion = await iniciarSesionConPin(idRancho, pin);
+            mostrarApp(sesion);
+        } catch (err) {
+            errorBox.textContent = err.message;
+            errorBox.classList.remove("hidden");
+        }
+    });
 }
 
 function actualizarBadgesCabecera() {
-  const nombreRancho = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
-  const etiquetasArea = {
-    FARMACIA: "💊 Farmacia",
-    ALMACEN: "📦 Almacén",
-    MANTENIMIENTO: "🛠️ Mantenimiento",
-    TODAS: "🌐 Todas las Áreas",
-  };
-  const etiquetaArea =
-    etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
+    const nombreRancho = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+    const etiquetasArea = {
+        FARMACIA: "💊 Farmacia",
+        ALMACEN: "📦 Almacén",
+        MANTENIMIENTO: "🛠️ Mantenimiento",
+        TODAS: "🌐 Todas las Áreas",
+    };
+    const etiquetaArea =
+        etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
 
-  document.getElementById("pc-rancho-badge").textContent =
-    `${nombreRancho} • ${etiquetaArea}`;
-  document.getElementById("mob-rancho-badge").textContent =
-    `${nombreRancho} • ${etiquetaArea}`;
+    document.getElementById("pc-rancho-badge").textContent =
+        `${nombreRancho} • ${etiquetaArea}`;
+    document.getElementById("mob-rancho-badge").textContent =
+        `${nombreRancho} • ${etiquetaArea}`;
 }
 
 async function mostrarApp(sesion) {
-  document.getElementById("login-screen").classList.add("hidden");
-  document.getElementById("app-shell").classList.remove("hidden");
+    document.getElementById("login-screen").classList.add("hidden");
+    document.getElementById("app-shell").classList.remove("hidden");
 
-  actualizarBadgesCabecera();
-  document.getElementById("pc-user-name").textContent = sesion.nombre;
-  document.getElementById("mob-user-name").textContent = sesion.nombre;
+    actualizarBadgesCabecera();
+    document.getElementById("pc-user-name").textContent = sesion.nombre;
+    document.getElementById("mob-user-name").textContent = sesion.nombre;
 
-  if (sesion.rol === "ADMIN") {
-    document
-      .querySelectorAll(".admin-only")
-      .forEach((el) => el.classList.remove("hidden"));
-    const selectorAreaAdmin = document.getElementById("admin-area-switcher");
-    if (selectorAreaAdmin) {
-      selectorAreaAdmin.classList.remove("hidden");
-      const selectArea = document.getElementById("select-admin-area");
-      selectArea.value = state.activeAreaFilter;
-      selectArea.onchange = async () => {
-        state.activeAreaFilter = selectArea.value;
-        state.selectedProduct = null;
-        actualizarBadgesCabecera();
-        await actualizarContadorAlertas();
-        cambiarVista(state.activeView);
-      };
+    if (sesion.rol === "ADMIN") {
+        document
+            .querySelectorAll(".admin-only")
+            .forEach((el) => el.classList.remove("hidden"));
+        const selectorAreaAdmin = document.getElementById("admin-area-switcher");
+        if (selectorAreaAdmin) {
+            selectorAreaAdmin.classList.remove("hidden");
+            const selectArea = document.getElementById("select-admin-area");
+            selectArea.value = state.activeAreaFilter;
+            selectArea.onchange = async() => {
+                state.activeAreaFilter = selectArea.value;
+                state.selectedProduct = null;
+                actualizarBadgesCabecera();
+                await actualizarContadorAlertas();
+                cambiarVista(state.activeView);
+            };
+        }
     }
-  }
 
-  const handleLogout = async () => {
-    if (scanner) {
-      await scanner.stopCamera();
-      scanner.disableUsbScanner();
-    }
-    cerrarSesion();
-    location.reload();
-  };
-  document.getElementById("btn-logout-pc").onclick = handleLogout;
-  document.getElementById("btn-logout-mob").onclick = handleLogout;
+    const handleLogout = async() => {
+        if (scanner) {
+            await scanner.stopCamera();
+            scanner.disableUsbScanner();
+        }
+        cerrarSesion();
+        location.reload();
+    };
+    document.getElementById("btn-logout-pc").onclick = handleLogout;
+    document.getElementById("btn-logout-mob").onclick = handleLogout;
 
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
-  });
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+        btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
+    });
 
-  scanner = new DualScanner((codigo, source) =>
-    procesarCodigoEscaneado(codigo, source),
-  );
-  scanner.enableUsbScanner();
+    scanner = new DualScanner((codigo, source) =>
+        procesarCodigoEscaneado(codigo, source),
+    );
+    scanner.enableUsbScanner();
 
-  await actualizarContadorAlertas();
-  cambiarVista("escaner");
+    await actualizarContadorAlertas();
+    cambiarVista("escaner");
 }
 
 async function actualizarContadorAlertas() {
-  try {
-    const { bajoStock, caducidades } = await obtenerAlertasRancho(
-      state.activeRanchId,
-      state.activeAreaFilter,
-    );
-    const total = bajoStock.length + caducidades.length;
+    try {
+        const { bajoStock, caducidades } = await obtenerAlertasRancho(
+            state.activeRanchId,
+            state.activeAreaFilter,
+        );
+        const total = bajoStock.length + caducidades.length;
 
-    ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if (total > 0) {
-        el.textContent = total;
-        el.classList.remove("hidden");
-      } else {
-        el.classList.add("hidden");
-      }
-    });
-  } catch (e) {
-    console.warn("No se pudo actualizar contador de alertas:", e);
-  }
+        ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            if (total > 0) {
+                el.textContent = total;
+                el.classList.remove("hidden");
+            } else {
+                el.classList.add("hidden");
+            }
+        });
+    } catch (e) {
+        console.warn("No se pudo actualizar contador de alertas:", e);
+    }
 }
 
 async function cambiarVista(vista) {
-  state.activeView = vista;
-  window.__conteoRapidoActivo = false;
+    state.activeView = vista;
+    window.__conteoRapidoActivo = false;
 
-  document.querySelectorAll(".nav-btn").forEach((btn) => {
-    const activo = btn.dataset.view === vista;
-    btn.classList.toggle("text-emerald-600", activo);
-    btn.classList.toggle("font-semibold", activo);
-  });
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+        const activo = btn.dataset.view === vista;
+        btn.classList.toggle("text-emerald-600", activo);
+        btn.classList.toggle("font-semibold", activo);
+    });
 
-  if (vista !== "escaner" && scanner) {
-    await scanner.stopCamera();
-  }
+    if (vista !== "escaner" && scanner) {
+        await scanner.stopCamera();
+    }
 
-  const container = document.getElementById("view-container");
-  if (vista === "escaner") renderVistaEscaner(container);
-  if (vista === "existencias") renderVistaExistencias(container);
-  if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
-  if (vista === "kardex") renderVistaKardex(container);
-  if (vista === "alertas") renderVistaAlertas(container);
-  if (vista === "sincronizacion") renderVistaSincronizacion(container);
-  if (vista === "global" && state.currentUser.rol === "ADMIN")
-    renderVistaGlobalAdmin(container);
+    const container = document.getElementById("view-container");
+    if (vista === "escaner") renderVistaEscaner(container);
+    if (vista === "existencias") renderVistaExistencias(container);
+    if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
+    if (vista === "kardex") renderVistaKardex(container);
+    if (vista === "alertas") renderVistaAlertas(container);
+    if (vista === "sincronizacion") renderVistaSincronizacion(container);
+    if (vista === "global" && state.currentUser.rol === "ADMIN")
+        renderVistaGlobalAdmin(container);
 }
 
 // ============================================================================
 // UTILIDADES: ETIQUETA CODE128, MONEDA Y EXPORTACIÓN EXCEL (.XLSX) CON DISEÑO
-// ============================================================================
 function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
-  if (!window.JsBarcode) {
-    mostrarToast("Librería de códigos de barra aún cargando.", "warning");
-    return;
-  }
+    if (!window.JsBarcode) {
+        mostrarToast("Librería de códigos de barra aún cargando.", "warning");
+        return;
+    }
 
-  const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  try {
-    window.JsBarcode(tempSvg, codigo, {
-      format: "CODE128",
-      width: 2.2,
-      height: 55,
-      displayValue: true,
-      fontSize: 14,
-      fontOptions: "bold",
-      margin: 2,
-      background: "#ffffff",
-      lineColor: "#000000",
-    });
-  } catch {
-    mostrarToast("Código no compatible para etiqueta de barras.", "error");
-    return;
-  }
+    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    try {
+        window.JsBarcode(tempSvg, codigo, {
+            format: "CODE128",
+            width: 1.5,
+            height: 48,
+            displayValue: true,
+            fontSize: 12,
+            fontOptions: "bold",
+            margin: 0,
+            background: "#ffffff",
+            lineColor: "#000000"
+        });
+    } catch {
+        mostrarToast("Código no compatible para etiqueta de barras.", "error");
+        return;
+    }
 
-  tempSvg.setAttribute("shape-rendering", "crispEdges");
-  tempSvg.style.width = "100%";
-  tempSvg.style.maxWidth = "68mm";
-  tempSvg.style.height = "auto";
+    tempSvg.setAttribute("shape-rendering", "crispEdges");
+    tempSvg.style.width = "42mm";
+    tempSvg.style.height = "auto";
 
-  const win = window.open("", "_blank", "width=360,height=320");
-  win.document.write(`
+    const win = window.open("", "_blank", "width=340,height=340");
+    win.document.write(`
     <!doctype html>
     <html>
     <head>
@@ -265,7 +263,7 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
       <title></title>
       <style>
         @page {
-          size: 80mm 45mm portrait;
+          size: 58mm 60mm;
           margin: 0mm;
         }
         * {
@@ -274,24 +272,33 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
           padding: 0;
         }
         html, body {
-          width: 72mm;
+          width: 58mm;
+          height: 60mm;
           background: #fff;
           color: #000;
           font-family: Arial, Helvetica, sans-serif;
-          text-align: center;
-          padding: 2mm 2mm 4mm 2mm;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: flex-start;
+          padding: 5mm 7mm 3mm 7mm;
+          overflow: hidden;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
+        .caja {
+          width: 44mm;
+          text-align: center;
+        }
         .titulo {
           font-weight: 800;
-          font-size: 13px;
-          line-height: 1.2;
+          font-size: 10px;
+          line-height: 1.15;
           margin-bottom: 1.5mm;
           word-wrap: break-word;
         }
         .sub {
-          font-size: 10px;
+          font-size: 8.5px;
           font-weight: 600;
           margin-bottom: 2mm;
         }
@@ -303,15 +310,17 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
       </style>
     </head>
     <body>
-      <div class="titulo">${nombreProducto || "VetAlmacén"}</div>
-      ${subtexto ? `<div class="sub">${subtexto}</div>` : ""}
-      ${tempSvg.outerHTML}
+      <div class="caja">
+        <div class="titulo">${nombreProducto || "VetAlmacén"}</div>
+        ${subtexto ? `<div class="sub">${subtexto}</div>` : ""}
+        ${tempSvg.outerHTML}
+      </div>
       <script>
         window.onload = () => {
           setTimeout(() => {
             window.print();
             window.close();
-          }, 120);
+          }, 150);
         };
       <\/script>
     </body>
