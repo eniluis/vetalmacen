@@ -8,6 +8,7 @@ import {
     UNIDADES_MEDIDA,
     state,
 } from "./config.js?v=13";
+import * as configModule from "./config.js?v=13";
 import {
     cargarRanchosActivos,
     iniciarSesionConPin,
@@ -39,6 +40,30 @@ import { mostrarToast } from "./ui.js?v=13";
 let scanner = null;
 const valeSalidaItems = [];
 let modoPistoleoDirecto = false;
+
+// Variables para Protocolos de Farmacia
+let LISTA_PROTOCOLOS_CACHE = [];
+let INSUMOS_PROTOCOLO_TEMP = [];
+let CATALOGO_PROTOCOLO_MAP = new Map();
+
+function getSupabaseClientProtocolos() {
+    if (window.__vetSupabaseClient) return window.__vetSupabaseClient;
+    if (configModule.supabase) {
+        window.__vetSupabaseClient = configModule.supabase;
+        return window.__vetSupabaseClient;
+    }
+    if (state.supabase) {
+        window.__vetSupabaseClient = state.supabase;
+        return window.__vetSupabaseClient;
+    }
+    const url = configModule.SUPABASE_URL || state.supabaseUrl || window.SUPABASE_URL;
+    const key = configModule.SUPABASE_ANON_KEY || configModule.SUPABASE_KEY || state.supabaseKey || window.SUPABASE_ANON_KEY;
+    if (url && key && window.supabase && typeof window.supabase.createClient === "function") {
+        window.__vetSupabaseClient = window.supabase.createClient(url, key);
+        return window.__vetSupabaseClient;
+    }
+    return null;
+}
 
 document.addEventListener("DOMContentLoaded", async() => {
     cargarColaOffline();
@@ -225,7 +250,8 @@ async function cambiarVista(vista) {
 }
 
 // ============================================================================
-// UTILIDADES: ETIQUETA CODE128, MONEDA Y EXPORTACIÓN EXCEL (.XLSX) CON DISEÑO
+// UTILIDADES: ETIQUETA CODE128 (NEXTEP 80MM), MONEDA Y EXPORTACIÓN EXCEL (.XLSX)
+// ============================================================================
 function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
     if (!window.JsBarcode) {
         mostrarToast("Librería de códigos de barra aún cargando.", "warning");
@@ -236,10 +262,10 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
     try {
         window.JsBarcode(tempSvg, codigo, {
             format: "CODE128",
-            width: 1.5,
-            height: 48,
+            width: 2.1,
+            height: 50,
             displayValue: true,
-            fontSize: 12,
+            fontSize: 13,
             fontOptions: "bold",
             margin: 0,
             background: "#ffffff",
@@ -251,10 +277,10 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
     }
 
     tempSvg.setAttribute("shape-rendering", "crispEdges");
-    tempSvg.style.width = "42mm";
+    tempSvg.style.width = "62mm";
     tempSvg.style.height = "auto";
 
-    const win = window.open("", "_blank", "width=340,height=340");
+    const win = window.open("", "_blank", "width=380,height=320");
     win.document.write(`
     <!doctype html>
     <html>
@@ -263,7 +289,7 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
       <title></title>
       <style>
         @page {
-          size: 58mm 60mm;
+          size: 80mm 45mm;
           margin: 0mm;
         }
         * {
@@ -272,35 +298,32 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
           padding: 0;
         }
         html, body {
-          width: 58mm;
-          height: 60mm;
+          width: 80mm;
           background: #fff;
           color: #000;
           font-family: Arial, Helvetica, sans-serif;
-          display: flex;
-          flex-direction: column;
-          align-items: center;
-          justify-content: flex-start;
-          padding: 5mm 7mm 3mm 7mm;
-          overflow: hidden;
+          text-align: center;
+          padding: 3mm 4mm 2mm 4mm;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
         .caja {
-          width: 44mm;
+          width: 72mm;
+          margin: 0 auto;
           text-align: center;
         }
         .titulo {
           font-weight: 800;
-          font-size: 10px;
+          font-size: 11.5px;
           line-height: 1.15;
-          margin-bottom: 1.5mm;
+          margin-bottom: 1mm;
           word-wrap: break-word;
         }
         .sub {
-          font-size: 8.5px;
+          font-size: 9px;
           font-weight: 600;
-          margin-bottom: 2mm;
+          margin-bottom: 1.5mm;
+          word-wrap: break-word;
         }
         svg {
           display: block;
@@ -488,7 +511,9 @@ function agregarItemAlCarritoInterno(producto, loteObj, cantidadVal) {
   }
 
   if (idxExistente >= 0) {
-    valeSalidaItems[idxExistente].cantidad += cantidadVal;
+    valeSalidaItems[idxExistente].cantidad = Number(
+      (valeSalidaItems[idxExistente].cantidad + cantidadVal).toFixed(3),
+    );
   } else {
     valeSalidaItems.push({
       codigo_barras: producto.codigo_barras,
@@ -513,7 +538,7 @@ function renderCarritoValeSalida() {
   if (!valeSalidaItems.length) {
     box.innerHTML = `
       <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
-        🛒 <b>Vale de salida vacío:</b> Escanea un producto arriba y presiona <b>"+ Agregar al Vale"</b> (o activa <b>⚡ Pistoleo directo</b>) para sacar varios artículos juntos.
+        🛒 <b>Vale de salida vacío:</b> Escanea un producto o protocolo (<code>PROT-XXX</code>) arriba, o presiona <b>💉 Protocolos</b> para cargar un kit completo.
       </div>`;
     return;
   }
@@ -682,14 +707,19 @@ function renderVistaEscaner(container) {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div class="lg:col-span-5 space-y-4">
           <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-            <div class="flex items-center justify-between mb-3">
+            <div class="flex items-center justify-between mb-3 gap-2">
               <div>
                 <h2 class="font-bold text-slate-800">Lector de Código</h2>
                 <span class="text-[11px] text-emerald-700 font-semibold">${areaNombre}</span>
               </div>
-              <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-medium">
-                Activar Cámara
-              </button>
+              <div class="flex items-center gap-1.5">
+                <button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold">
+                  💉 Protocolos
+                </button>
+                <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-medium">
+                  Activar Cámara
+                </button>
+              </div>
             </div>
 
             <!-- INTERRUPTOR DE PISTOLEO DIRECTO AL VALE -->
@@ -712,7 +742,7 @@ function renderVistaEscaner(container) {
             </div>
 
             <form id="form-buscar-nombre" class="mt-4 flex gap-2">
-              <input id="input-buscar-nombre" type="text" placeholder="Buscar producto por nombre o principio activo..." 
+              <input id="input-buscar-nombre" type="text" placeholder="Buscar producto, nombre o código PROT-..." 
                 class="flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none" />
               <button type="submit" class="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-medium">
                 Buscar
@@ -786,6 +816,15 @@ function renderVistaEscaner(container) {
       const val = document.getElementById("input-buscar-nombre").value.trim();
       if (!val) return;
 
+      // Si escriben o escanean en el buscador un código de protocolo (PROT-...)
+      if (val.toUpperCase().startsWith("PROT-")) {
+        const cargado = await buscarYAgregarProtocoloPorCodigo(val, 1);
+        if (cargado) {
+          document.getElementById("input-buscar-nombre").value = "";
+          return;
+        }
+      }
+
       const sugerenciasBox = document.getElementById("search-suggestions");
       const coincidencias = await buscarProductosPorNombre(
         val,
@@ -849,6 +888,27 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
   ) {
     await window.__registrarEscaneoConteo(codigo);
     return;
+  }
+
+  // Interceptar si el código escaneado corresponde a un Protocolo de Farmacia (ej. PROT-001)
+  const codigoLimpio = String(codigo || "").trim().toUpperCase();
+  if (codigoLimpio.startsWith("PROT-")) {
+    if (state.activeView !== "escaner") {
+      await cambiarVista("escaner");
+    }
+    const cargado = await buscarYAgregarProtocoloPorCodigo(codigoLimpio, 1);
+    if (cargado) {
+      const panel = document.getElementById("scan-result-panel");
+      if (panel) {
+        panel.innerHTML = `
+          <div class="bg-indigo-50 border border-indigo-200 p-6 rounded-2xl text-center space-y-1">
+            <div class="text-sm font-bold text-indigo-900">💉 Protocolo cargado al vale: ${codigoLimpio}</div>
+            <div class="text-xs text-indigo-700">Revisa los insumos abajo en el Vale de Salida o sigue escaneando...</div>
+          </div>
+        `;
+      }
+      return;
+    }
   }
 
   if (state.activeView !== "escaner") {
@@ -2822,3 +2882,565 @@ async function renderVistaGlobalAdmin(container) {
     container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar tablero global: ${err.message}</div>`;
   }
 }
+
+// ============================================================================
+// MÓDULO DE PROTOCOLOS DE FARMACIA (KITS / JERINGAS PREPARADAS + ETIQUETA 80MM)
+// ============================================================================
+function obtenerAreaProtocoloActiva() {
+  return state.activeAreaFilter && state.activeAreaFilter !== "TODAS"
+    ? state.activeAreaFilter
+    : "FARMACIA";
+}
+
+async function abrirModalProtocolos() {
+  const modal = document.getElementById("modal-protocolos");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  cambiarTabProtocolo("usar");
+  await poblarDatalistProductosProtocolo();
+  await cargarProtocolosFarmacia();
+}
+
+function cerrarModalProtocolos() {
+  const modal = document.getElementById("modal-protocolos");
+  if (modal) modal.classList.add("hidden");
+}
+
+function cambiarTabProtocolo(tab) {
+  const esUsar = tab === "usar";
+  document
+    .getElementById("vista-protocolos-lista")
+    ?.classList.toggle("hidden", !esUsar);
+  document
+    .getElementById("vista-protocolos-form")
+    ?.classList.toggle("hidden", esUsar);
+
+  const btnUsar = document.getElementById("tab-btn-usar-protocolo");
+  const btnNuevo = document.getElementById("tab-btn-nuevo-protocolo");
+
+  if (btnUsar && btnNuevo) {
+    btnUsar.className = esUsar
+      ? "px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-indigo-600 text-indigo-700 bg-white cursor-pointer"
+      : "px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer";
+    btnNuevo.className = !esUsar
+      ? "px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-indigo-600 text-indigo-700 bg-white cursor-pointer"
+      : "px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer";
+  }
+}
+
+async function poblarDatalistProductosProtocolo() {
+  const dl = document.getElementById("datalist-productos-protocolo");
+  try {
+    const lotes = await obtenerExistenciasRancho(
+      state.activeRanchId,
+      obtenerAreaProtocoloActiva(),
+    );
+    CATALOGO_PROTOCOLO_MAP.clear();
+
+    for (const l of lotes || []) {
+      const prod = l.productos_almacen || {};
+      if (l.codigo_barras && !CATALOGO_PROTOCOLO_MAP.has(l.codigo_barras)) {
+        CATALOGO_PROTOCOLO_MAP.set(l.codigo_barras, {
+          nombre: prod.nombre || l.codigo_barras,
+          unidad: prod.unidad_medida || "",
+        });
+      }
+    }
+
+    if (dl) {
+      dl.innerHTML = Array.from(CATALOGO_PROTOCOLO_MAP.entries())
+        .map(
+          ([cod, info]) =>
+            `<option value="${cod}">${info.nombre} (${info.unidad})</option>`,
+        )
+        .join("");
+    }
+  } catch (err) {
+    console.warn("No se pudo cargar catálogo para protocolos:", err);
+  }
+}
+
+function obtenerNombreProductoProtocolo(codigo) {
+  const info = CATALOGO_PROTOCOLO_MAP.get(codigo);
+  return info ? info.nombre : codigo;
+}
+
+async function cargarProtocolosFarmacia() {
+  const db = getSupabaseClientProtocolos();
+  if (!db) {
+    mostrarToast("No se encontró conexión activa a Supabase.", "error");
+    return [];
+  }
+
+  const rancho = state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+
+  const { data, error } = await db
+    .from("protocolos_farmacia")
+    .select(`
+      id_protocolo,
+      codigo_protocolo,
+      nombre_protocolo,
+      descripcion,
+      activo,
+      protocolos_farmacia_detalle (
+        id_detalle,
+        codigo_barras,
+        cantidad_por_dosis
+      )
+    `)
+    .eq("id_rancho", rancho)
+    .eq("area", area)
+    .eq("activo", true)
+    .order("nombre_protocolo", { ascending: true });
+
+  if (error) {
+    console.error("Error cargando protocolos:", error);
+    mostrarToast("Error al cargar protocolos: " + error.message, "error");
+    return [];
+  }
+
+  LISTA_PROTOCOLOS_CACHE = data || [];
+  renderizarListaProtocolos(LISTA_PROTOCOLOS_CACHE);
+  return LISTA_PROTOCOLOS_CACHE;
+}
+
+function renderizarListaProtocolos(lista) {
+  const contenedor = document.getElementById("contenedor-lista-protocolos");
+  if (!contenedor) return;
+
+  if (!lista || lista.length === 0) {
+    contenedor.innerHTML = `
+      <div class="col-span-full text-center py-8 text-slate-500 text-sm border border-dashed border-slate-300 rounded-xl">
+        No hay protocolos registrados aún. Crea el primero en la pestaña <b>+ Crear / Editar Protocolo</b>.
+      </div>`;
+    return;
+  }
+
+  contenedor.innerHTML = lista
+    .map((p) => {
+      const codigo = (
+        p.codigo_protocolo || `PROT-${String(p.id_protocolo).padStart(3, "0")}`
+      ).toUpperCase();
+      const detalles = p.protocolos_farmacia_detalle || [];
+      const insumosHtml = detalles
+        .map((d) => {
+          const info = CATALOGO_PROTOCOLO_MAP.get(d.codigo_barras);
+          const nombre = info ? info.nombre : d.codigo_barras;
+          const unidad = info?.unidad ? ` ${info.unidad}` : "";
+          return `<li class="flex justify-between text-xs text-slate-600">
+            <span class="truncate pr-2">${nombre}</span>
+            <span class="font-mono font-bold text-slate-800">${d.cantidad_por_dosis}${unidad}</span>
+          </li>`;
+        })
+        .join("");
+
+      return `
+      <div class="border border-slate-200 rounded-xl p-3.5 bg-white shadow-xs flex flex-col justify-between gap-3">
+        <div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono text-xs font-bold">
+                ${codigo}
+              </span>
+              <h4 class="font-bold text-slate-900 text-sm mt-1">${p.nombre_protocolo}</h4>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="imprimirEtiquetaProtocoloById(${p.id_protocolo})" title="Imprimir código de barras"
+                class="px-2 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-indigo-700 hover:bg-indigo-50 border border-slate-200 cursor-pointer">
+                🖨️ Etiqueta
+              </button>
+              <button type="button" onclick="editarProtocoloById(${p.id_protocolo})" title="Editar protocolo"
+                class="px-2 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-amber-700 hover:bg-amber-50 border border-slate-200 cursor-pointer">
+                ✏️
+              </button>
+            </div>
+          </div>
+          ${p.descripcion ? `<p class="text-xs text-slate-500 mt-1">${p.descripcion}</p>` : ""}
+          <ul class="mt-2.5 pt-2 border-t border-slate-100 space-y-1">
+            ${insumosHtml || '<li class="text-xs text-slate-400">Sin insumos asignados</li>'}
+          </ul>
+        </div>
+
+        <div class="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <input type="number" id="dosis-prot-${p.id_protocolo}" min="1" step="1" value="1"
+            class="w-20 px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-center" />
+          <button type="button" onclick="cargarProtocoloDesdeModal(${p.id_protocolo})"
+            class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
+            + Cargar al Vale
+          </button>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function filtrarListaProtocolos() {
+  const q = (document.getElementById("filtro-protocolos")?.value || "")
+    .trim()
+    .toLowerCase();
+  if (!q) {
+    renderizarListaProtocolos(LISTA_PROTOCOLOS_CACHE);
+    return;
+  }
+  const filtrados = LISTA_PROTOCOLOS_CACHE.filter(
+    (p) =>
+      (p.nombre_protocolo || "").toLowerCase().includes(q) ||
+      (p.codigo_protocolo || "").toLowerCase().includes(q),
+  );
+  renderizarListaProtocolos(filtrados);
+}
+
+async function cargarProtocoloDesdeModal(idProtocolo) {
+  const prot = LISTA_PROTOCOLOS_CACHE.find(
+    (p) => p.id_protocolo === idProtocolo,
+  );
+  const inputDosis = document.getElementById(`dosis-prot-${idProtocolo}`);
+  const dosis = parseFloat(inputDosis?.value || "1");
+  if (!prot) return;
+
+  if (state.activeView !== "escaner") {
+    await cambiarVista("escaner");
+  }
+
+  await agregarProtocoloAlVale(prot, dosis);
+  cerrarModalProtocolos();
+}
+
+async function buscarYAgregarProtocoloPorCodigo(codigoEscaneado, dosis = 1) {
+  const codigoLimpio = String(codigoEscaneado || "")
+    .trim()
+    .toUpperCase();
+  if (!codigoLimpio) return false;
+
+  const db = getSupabaseClientProtocolos();
+  if (!db) return false;
+
+  const { data: protocolo, error } = await db
+    .from("protocolos_farmacia")
+    .select(`
+      id_protocolo,
+      codigo_protocolo,
+      nombre_protocolo,
+      descripcion,
+      protocolos_farmacia_detalle (
+        id_detalle,
+        codigo_barras,
+        cantidad_por_dosis
+      )
+    `)
+    .eq("id_rancho", state.activeRanchId)
+    .eq("area", obtenerAreaProtocoloActiva())
+    .eq("activo", true)
+    .ilike("codigo_protocolo", codigoLimpio)
+    .maybeSingle();
+
+  if (error || !protocolo) return false;
+
+  await agregarProtocoloAlVale(protocolo, dosis);
+  return true;
+}
+
+async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
+  const dosis = parseFloat(numeroDosis);
+  if (!protocolo || isNaN(dosis) || dosis <= 0) {
+    mostrarToast("Ingresa una cantidad válida de dosis/jeringas.", "warning");
+    return;
+  }
+
+  const detalles = protocolo.protocolos_farmacia_detalle || [];
+  if (detalles.length === 0) {
+    mostrarToast("Este protocolo no tiene insumos configurados.", "warning");
+    return;
+  }
+
+  let lotesAgregados = 0;
+
+  for (const item of detalles) {
+    const cantidadRequerida = Number(
+      (parseFloat(item.cantidad_por_dosis) * dosis).toFixed(3),
+    );
+
+    const producto = await buscarProductoPorCodigo(
+      item.codigo_barras,
+      state.activeRanchId,
+      obtenerAreaProtocoloActiva(),
+    );
+
+    if (!producto || !producto.lotes || producto.lotes.length === 0) {
+      mostrarToast(
+        `Sin stock disponible para ${item.codigo_barras} (${protocolo.nombre_protocolo}).`,
+        "error",
+      );
+      continue;
+    }
+
+    let restante = cantidadRequerida;
+
+    for (const lote of producto.lotes) {
+      if (restante <= 0) break;
+      const disponible = parseFloat(lote.existencia_actual || 0);
+      if (disponible <= 0) continue;
+
+      const tomar = Math.min(disponible, restante);
+      const ok = agregarItemAlCarritoInterno(producto, lote, tomar);
+      if (ok) {
+        restante = Number((restante - tomar).toFixed(3));
+        lotesAgregados++;
+      } else {
+        break;
+      }
+    }
+
+    if (restante > 0) {
+      mostrarToast(
+        `Stock incompleto de ${producto.nombre}: faltaron ${restante} ${producto.unidad_medida}.`,
+        "warning",
+      );
+    }
+  }
+
+  if (lotesAgregados > 0) {
+    mostrarToast(
+      `💉 Protocolo "${protocolo.nombre_protocolo}" (x${dosis}) agregado al vale.`,
+      "success",
+    );
+  }
+}
+
+function generarCodigoProtocoloAuto() {
+  const consecutivo = String((LISTA_PROTOCOLOS_CACHE?.length || 0) + 1).padStart(
+    3,
+    "0",
+  );
+  const input = document.getElementById("prot-codigo");
+  if (input) input.value = `PROT-${consecutivo}`;
+}
+
+function resetFormProtocolo() {
+  document.getElementById("prot-edit-id").value = "";
+  document.getElementById("prot-codigo").value = "";
+  document.getElementById("prot-nombre").value = "";
+  document.getElementById("prot-descripcion").value = "";
+  document.getElementById("prot-insumo-codigo").value = "";
+  document.getElementById("prot-insumo-cantidad").value = "1";
+  INSUMOS_PROTOCOLO_TEMP = [];
+  renderizarTablaInsumosTemp();
+}
+
+function editarProtocoloById(idProtocolo) {
+  const prot = LISTA_PROTOCOLOS_CACHE.find(
+    (p) => p.id_protocolo === idProtocolo,
+  );
+  if (!prot) return;
+
+  document.getElementById("prot-edit-id").value = prot.id_protocolo;
+  document.getElementById("prot-codigo").value = prot.codigo_protocolo || "";
+  document.getElementById("prot-nombre").value = prot.nombre_protocolo || "";
+  document.getElementById("prot-descripcion").value = prot.descripcion || "";
+
+  INSUMOS_PROTOCOLO_TEMP = (prot.protocolos_farmacia_detalle || []).map((d) => ({
+    codigo_barras: d.codigo_barras,
+    nombre: obtenerNombreProductoProtocolo(d.codigo_barras),
+    cantidad_por_dosis: parseFloat(d.cantidad_por_dosis),
+  }));
+
+  renderizarTablaInsumosTemp();
+  cambiarTabProtocolo("nuevo");
+}
+
+function agregarInsumoTemporalProtocolo() {
+  const inputCod = document.getElementById("prot-insumo-codigo");
+  const inputCant = document.getElementById("prot-insumo-cantidad");
+
+  const codigo = (inputCod?.value || "").trim();
+  const cantidad = parseFloat(inputCant?.value || "0");
+
+  if (!codigo) {
+    mostrarToast("Escanea o escribe el código de barras del insumo.", "warning");
+    return;
+  }
+  if (isNaN(cantidad) || cantidad <= 0) {
+    mostrarToast("Ingresa una cantidad válida mayor a 0.", "warning");
+    return;
+  }
+
+  const existente = INSUMOS_PROTOCOLO_TEMP.find(
+    (i) => i.codigo_barras === codigo,
+  );
+  if (existente) {
+    existente.cantidad_por_dosis = Number(
+      (existente.cantidad_por_dosis + cantidad).toFixed(3),
+    );
+  } else {
+    INSUMOS_PROTOCOLO_TEMP.push({
+      codigo_barras: codigo,
+      nombre: obtenerNombreProductoProtocolo(codigo),
+      cantidad_por_dosis: cantidad,
+    });
+  }
+
+  inputCod.value = "";
+  inputCant.value = "1";
+  inputCod.focus();
+  renderizarTablaInsumosTemp();
+}
+
+function quitarInsumoTemporalProtocolo(index) {
+  INSUMOS_PROTOCOLO_TEMP.splice(index, 1);
+  renderizarTablaInsumosTemp();
+}
+
+function renderizarTablaInsumosTemp() {
+  const tbody = document.getElementById("tbody-insumos-protocolo");
+  if (!tbody) return;
+
+  if (INSUMOS_PROTOCOLO_TEMP.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">Agrega al menos un insumo al protocolo</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = INSUMOS_PROTOCOLO_TEMP.map(
+    (item, idx) => `
+    <tr>
+      <td class="px-3 py-2 font-mono font-semibold">${item.codigo_barras}</td>
+      <td class="px-3 py-2">${item.nombre}</td>
+      <td class="px-3 py-2 text-right font-bold">${item.cantidad_por_dosis}</td>
+      <td class="px-3 py-2 text-center">
+        <button type="button" onclick="quitarInsumoTemporalProtocolo(${idx})" class="text-rose-600 hover:text-rose-800 font-bold cursor-pointer">
+          ✕
+        </button>
+      </td>
+    </tr>
+  `,
+  ).join("");
+}
+
+async function guardarProtocoloFarmacia() {
+  const db = getSupabaseClientProtocolos();
+  if (!db) {
+    mostrarToast("No se encontró conexión a Supabase.", "error");
+    return;
+  }
+
+  const idEdit = document.getElementById("prot-edit-id").value;
+  let codigo = (document.getElementById("prot-codigo").value || "")
+    .trim()
+    .toUpperCase();
+  const nombre = (document.getElementById("prot-nombre").value || "").trim();
+  const descripcion = (
+    document.getElementById("prot-descripcion").value || ""
+  ).trim();
+
+  if (!nombre) {
+    mostrarToast("Escribe el nombre del protocolo.", "warning");
+    return;
+  }
+  if (!codigo) {
+    codigo = `PROT-${String((LISTA_PROTOCOLOS_CACHE?.length || 0) + 1).padStart(3, "0")}`;
+  }
+  if (!codigo.startsWith("PROT-")) {
+    codigo = `PROT-${codigo}`;
+  }
+  if (INSUMOS_PROTOCOLO_TEMP.length === 0) {
+    mostrarToast("Agrega al menos un insumo al protocolo.", "warning");
+    return;
+  }
+
+  const rancho = state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+  let idProtocolo = idEdit ? parseInt(idEdit, 10) : null;
+
+  if (idProtocolo) {
+    const { error } = await db
+      .from("protocolos_farmacia")
+      .update({
+        codigo_protocolo: codigo,
+        nombre_protocolo: nombre,
+        descripcion: descripcion || null,
+      })
+      .eq("id_protocolo", idProtocolo);
+
+    if (error) {
+      mostrarToast("Error al actualizar protocolo: " + error.message, "error");
+      return;
+    }
+
+    await db
+      .from("protocolos_farmacia_detalle")
+      .delete()
+      .eq("id_protocolo", idProtocolo);
+  } else {
+    const { data, error } = await db
+      .from("protocolos_farmacia")
+      .insert({
+        id_rancho: rancho,
+        area: area,
+        codigo_protocolo: codigo,
+        nombre_protocolo: nombre,
+        descripcion: descripcion || null,
+        activo: true,
+      })
+      .select("id_protocolo")
+      .single();
+
+    if (error) {
+      mostrarToast("Error al guardar protocolo: " + error.message, "error");
+      return;
+    }
+    idProtocolo = data.id_protocolo;
+  }
+
+  const filasDetalle = INSUMOS_PROTOCOLO_TEMP.map((i) => ({
+    id_protocolo: idProtocolo,
+    codigo_barras: i.codigo_barras,
+    cantidad_por_dosis: i.cantidad_por_dosis,
+  }));
+
+  const { error: errDet } = await db
+    .from("protocolos_farmacia_detalle")
+    .insert(filasDetalle);
+  if (errDet) {
+    mostrarToast("Error guardando insumos: " + errDet.message, "error");
+    return;
+  }
+
+  mostrarToast(`Protocolo "${nombre}" (${codigo}) guardado.`, "success");
+  resetFormProtocolo();
+  await cargarProtocolosFarmacia();
+  cambiarTabProtocolo("usar");
+}
+
+function imprimirEtiquetaProtocoloById(idProtocolo) {
+  const prot = LISTA_PROTOCOLOS_CACHE.find(
+    (p) => p.id_protocolo === idProtocolo,
+  );
+  if (!prot) return;
+  const codigo = (
+    prot.codigo_protocolo || `PROT-${String(prot.id_protocolo).padStart(3, "0")}`
+  ).toUpperCase();
+  const resumen = (prot.protocolos_farmacia_detalle || [])
+    .map(
+      (d) =>
+        `${d.cantidad_por_dosis}x ${obtenerNombreProductoProtocolo(d.codigo_barras)}`,
+    )
+    .join(" | ");
+
+  imprimirEtiquetaCodigo(codigo, `PROTOCOLO: ${prot.nombre_protocolo}`, resumen);
+}
+
+// Exponer funciones al ámbito global (necesario por type="module")
+Object.assign(window, {
+  abrirModalProtocolos,
+  cerrarModalProtocolos,
+  cambiarTabProtocolo,
+  filtrarListaProtocolos,
+  generarCodigoProtocoloAuto,
+  agregarInsumoTemporalProtocolo,
+  quitarInsumoTemporalProtocolo,
+  resetFormProtocolo,
+  guardarProtocoloFarmacia,
+  cargarProtocoloDesdeModal,
+  imprimirEtiquetaProtocoloById,
+  editarProtocoloById,
+});
