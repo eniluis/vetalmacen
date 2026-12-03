@@ -238,25 +238,85 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
     window.JsBarcode(tempSvg, codigo, {
       format: "CODE128",
       width: 2,
-      height: 48,
+      height: 55,
       displayValue: true,
-      fontSize: 13,
-      margin: 4,
+      fontSize: 14,
+      fontOptions: "bold",
+      margin: 2,
+      background: "#ffffff",
+      lineColor: "#000000",
     });
   } catch {
     mostrarToast("Código no compatible para etiqueta de barras.", "error");
     return;
   }
 
-  const win = window.open("", "_blank", "width=400,height=320");
+  // Forzar bordes nítidos sin difuminado en impresoras térmicas (203 DPI)
+  tempSvg.setAttribute("shape-rendering", "crispEdges");
+  tempSvg.style.width = "100%";
+  tempSvg.style.maxWidth = "220px";
+  tempSvg.style.height = "auto";
+
+  const win = window.open("", "_blank", "width=340,height=260");
   win.document.write(`
-        <html><body style="font-family:sans-serif;text-align:center;padding:18px;">
-            <div style="font-weight:bold;font-size:14px;margin-bottom:4px;">${nombreProducto || "VetAlmacén"}</div>
-            ${subtexto ? `<div style="font-size:11px;color:#475569;margin-bottom:6px;">${subtexto}</div>` : ""}
-            ${tempSvg.outerHTML}
-            <script>window.onload = () => { window.print(); window.close(); };<\/script>
-        </body></html>
-    `);
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="UTF-8" />
+      <style>
+        @page {
+          size: 58mm 40mm; /* Ajusta a 50mm 25mm o 80mm auto según tu rollo */
+          margin: 0;
+        }
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+        }
+        html, body {
+          width: 58mm;
+          background: #fff;
+          color: #000;
+          font-family: Arial, Helvetica, sans-serif;
+          text-align: center;
+          padding: 2mm 3mm;
+          -webkit-print-color-adjust: exact;
+          print-color-adjust: exact;
+        }
+        .titulo {
+          font-weight: 800;
+          font-size: 11px;
+          line-height: 1.15;
+          margin-bottom: 1.5mm;
+          word-wrap: break-word;
+        }
+        .sub {
+          font-size: 9px;
+          font-weight: 600;
+          margin-bottom: 1.5mm;
+        }
+        svg {
+          display: block;
+          margin: 0 auto;
+          shape-rendering: crispEdges;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="titulo">${nombreProducto || "VetAlmacén"}</div>
+      ${subtexto ? `<div class="sub">${subtexto}</div>` : ""}
+      ${tempSvg.outerHTML}
+      <script>
+        window.onload = () => {
+          setTimeout(() => {
+            window.print();
+            window.close();
+          }, 120);
+        };
+      <\/script>
+    </body>
+    </html>
+  `);
   win.document.close();
 }
 
