@@ -237,7 +237,7 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
   try {
     window.JsBarcode(tempSvg, codigo, {
       format: "CODE128",
-      width: 2,
+      width: 2.2,
       height: 55,
       displayValue: true,
       fontSize: 14,
@@ -251,22 +251,22 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
     return;
   }
 
-  // Forzar bordes nítidos sin difuminado en impresoras térmicas (203 DPI)
   tempSvg.setAttribute("shape-rendering", "crispEdges");
   tempSvg.style.width = "100%";
-  tempSvg.style.maxWidth = "220px";
+  tempSvg.style.maxWidth = "68mm";
   tempSvg.style.height = "auto";
 
-  const win = window.open("", "_blank", "width=340,height=260");
+  const win = window.open("", "_blank", "width=360,height=320");
   win.document.write(`
     <!doctype html>
     <html>
     <head>
       <meta charset="UTF-8" />
+      <title></title>
       <style>
         @page {
-          size: 58mm 40mm; /* Ajusta a 50mm 25mm o 80mm auto según tu rollo */
-          margin: 0;
+          size: 80mm 45mm portrait;
+          margin: 0mm;
         }
         * {
           box-sizing: border-box;
@@ -274,26 +274,26 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
           padding: 0;
         }
         html, body {
-          width: 58mm;
+          width: 72mm;
           background: #fff;
           color: #000;
           font-family: Arial, Helvetica, sans-serif;
           text-align: center;
-          padding: 2mm 3mm;
+          padding: 2mm 2mm 4mm 2mm;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
         .titulo {
           font-weight: 800;
-          font-size: 11px;
-          line-height: 1.15;
+          font-size: 13px;
+          line-height: 1.2;
           margin-bottom: 1.5mm;
           word-wrap: break-word;
         }
         .sub {
-          font-size: 9px;
+          font-size: 10px;
           font-weight: 600;
-          margin-bottom: 1.5mm;
+          margin-bottom: 2mm;
         }
         svg {
           display: block;
