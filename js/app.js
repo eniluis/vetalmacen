@@ -1,39 +1,39 @@
 // js/app.js
 import {
-    RANCH_NAMES,
-    AREA_NAMES,
-    COMPRAS_WHATSAPP,
-    CATEGORIAS_ALMACEN,
-    AREAS_DESTINO_SALIDA,
-    UNIDADES_MEDIDA,
-    state,
+  RANCH_NAMES,
+  AREA_NAMES,
+  COMPRAS_WHATSAPP,
+  CATEGORIAS_ALMACEN,
+  AREAS_DESTINO_SALIDA,
+  UNIDADES_MEDIDA,
+  state,
 } from "./config.js?v=13";
 import * as configModule from "./config.js?v=13";
 import {
-    cargarRanchosActivos,
-    iniciarSesionConPin,
-    restaurarSesion,
-    cerrarSesion,
+  cargarRanchosActivos,
+  iniciarSesionConPin,
+  restaurarSesion,
+  cerrarSesion,
 } from "./auth.js?v=13";
 import { DualScanner } from "./scanner.js?v=13";
 import {
-    cargarColaOffline,
-    sincronizarColaOffline,
-    generarCodigoInterno,
-    buscarProductoPorCodigo,
-    buscarProductosPorNombre,
-    registrarEntradaCompleta,
-    registrarSalidaOMerma,
-    registrarValeSalidaMultiple,
-    registrarTraspasoEntreRanchos,
-    ajustarStockLoteAdmin,
-    actualizarProductoCatalogo,
-    obtenerExistenciasRancho,
-    obtenerHistorialKardex,
-    obtenerAlertasRancho,
-    obtenerMovimientosPendientes,
-    marcarMovimientosExportados,
-    obtenerResumenGlobalRanchos,
+  cargarColaOffline,
+  sincronizarColaOffline,
+  generarCodigoInterno,
+  buscarProductoPorCodigo,
+  buscarProductosPorNombre,
+  registrarEntradaCompleta,
+  registrarSalidaOMerma,
+  registrarValeSalidaMultiple,
+  registrarTraspasoEntreRanchos,
+  ajustarStockLoteAdmin,
+  actualizarProductoCatalogo,
+  obtenerExistenciasRancho,
+  obtenerHistorialKardex,
+  obtenerAlertasRancho,
+  obtenerMovimientosPendientes,
+  marcarMovimientosExportados,
+  obtenerResumenGlobalRanchos,
 } from "./inventory.js?v=14";
 import { mostrarToast } from "./ui.js?v=13";
 
@@ -45,243 +45,263 @@ let modoPistoleoDirecto = false;
 let LISTA_PROTOCOLOS_CACHE = [];
 let INSUMOS_PROTOCOLO_TEMP = [];
 let CATALOGO_PROTOCOLO_MAP = new Map();
+const CORRALES_PROTOCOLOS = ["HOSPITAL", "PARIDAS", "FRESCAS"];
+let destinoProtocoloSeleccionado = "HOSPITAL";
+let protocolosCargadosEnVale = [];
 
-function getSupabaseClientProtocolos() {
-    if (window.__vetSupabaseClient) return window.__vetSupabaseClient;
-    if (configModule.supabase) {
-        window.__vetSupabaseClient = configModule.supabase;
-        return window.__vetSupabaseClient;
-    }
-    if (state.supabase) {
-        window.__vetSupabaseClient = state.supabase;
-        return window.__vetSupabaseClient;
-    }
-    const url = configModule.SUPABASE_URL || state.supabaseUrl || window.SUPABASE_URL;
-    const key = configModule.SUPABASE_ANON_KEY || configModule.SUPABASE_KEY || state.supabaseKey || window.SUPABASE_ANON_KEY;
-    if (url && key && window.supabase && typeof window.supabase.createClient === "function") {
-        window.__vetSupabaseClient = window.supabase.createClient(url, key);
-        return window.__vetSupabaseClient;
-    }
-    return null;
+function normalizarCodigoProtocolo(raw) {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/^PROT[\s'\/_?¿-]+/, "PROT-");
 }
 
-document.addEventListener("DOMContentLoaded", async() => {
-    cargarColaOffline();
-    configurarListenersRed();
-    await inicializarLogin();
+function getSupabaseClientProtocolos() {
+  if (window.__vetSupabaseClient) return window.__vetSupabaseClient;
+  if (configModule.supabase) {
+    window.__vetSupabaseClient = configModule.supabase;
+    return window.__vetSupabaseClient;
+  }
+  if (state.supabase) {
+    window.__vetSupabaseClient = state.supabase;
+    return window.__vetSupabaseClient;
+  }
+  const url =
+    configModule.SUPABASE_URL || state.supabaseUrl || window.SUPABASE_URL;
+  const key =
+    configModule.SUPABASE_ANON_KEY ||
+    configModule.SUPABASE_KEY ||
+    state.supabaseKey ||
+    window.SUPABASE_ANON_KEY;
+  if (
+    url &&
+    key &&
+    window.supabase &&
+    typeof window.supabase.createClient === "function"
+  ) {
+    window.__vetSupabaseClient = window.supabase.createClient(url, key);
+    return window.__vetSupabaseClient;
+  }
+  return null;
+}
 
-    const sesion = restaurarSesion();
-    if (sesion) {
-        mostrarApp(sesion);
-        await intentarSincronizarOffline();
-    }
+document.addEventListener("DOMContentLoaded", async () => {
+  cargarColaOffline();
+  configurarListenersRed();
+  await inicializarLogin();
+
+  const sesion = restaurarSesion();
+  if (sesion) {
+    mostrarApp(sesion);
+    await intentarSincronizarOffline();
+  }
 });
 
 function configurarListenersRed() {
-    window.addEventListener("online", async() => {
-        state.isOnline = true;
-        await intentarSincronizarOffline();
-    });
+  window.addEventListener("online", async () => {
+    state.isOnline = true;
+    await intentarSincronizarOffline();
+  });
 
-    window.addEventListener("offline", () => {
-        state.isOnline = false;
-        mostrarToast("Modo sin conexión activado", "warning");
-    });
+  window.addEventListener("offline", () => {
+    state.isOnline = false;
+    mostrarToast("Modo sin conexión activado", "warning");
+  });
 }
 
 async function intentarSincronizarOffline() {
-    const subidos = await sincronizarColaOffline();
-    if (subidos > 0) {
-        mostrarToast(
-            `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
-            "success",
-        );
-        await actualizarContadorAlertas();
-        if (state.activeView === "existencias")
-            renderVistaExistencias(document.getElementById("view-container"));
-        if (state.activeView === "sincronizacion")
-            renderVistaSincronizacion(document.getElementById("view-container"));
-    }
+  const subidos = await sincronizarColaOffline();
+  if (subidos > 0) {
+    mostrarToast(
+      `Se sincronizaron ${subidos} movimiento(s) pendientes.`,
+      "success",
+    );
+    await actualizarContadorAlertas();
+    if (state.activeView === "existencias")
+      renderVistaExistencias(document.getElementById("view-container"));
+    if (state.activeView === "sincronizacion")
+      renderVistaSincronizacion(document.getElementById("view-container"));
+  }
 }
 
 async function inicializarLogin() {
-    const selectRancho = document.getElementById("select-rancho");
-    const formLogin = document.getElementById("login-form");
-    const errorBox = document.getElementById("login-error");
+  const selectRancho = document.getElementById("select-rancho");
+  const formLogin = document.getElementById("login-form");
+  const errorBox = document.getElementById("login-error");
 
-    const ranchos = await cargarRanchosActivos();
-    selectRancho.innerHTML = ranchos
-        .map(
-            (r) =>
-            `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
-        )
-        .join("");
+  const ranchos = await cargarRanchosActivos();
+  selectRancho.innerHTML = ranchos
+    .map(
+      (r) =>
+        `<option value="${r.id_rancho}">${RANCH_NAMES[r.id_rancho] || r.nombre}</option>`,
+    )
+    .join("");
 
-    formLogin.addEventListener("submit", async(e) => {
-        e.preventDefault();
-        errorBox.classList.add("hidden");
-        const idRancho = selectRancho.value;
-        const pin = document.getElementById("input-pin").value;
+  formLogin.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    errorBox.classList.add("hidden");
+    const idRancho = selectRancho.value;
+    const pin = document.getElementById("input-pin").value;
 
-        try {
-            const sesion = await iniciarSesionConPin(idRancho, pin);
-            mostrarApp(sesion);
-        } catch (err) {
-            errorBox.textContent = err.message;
-            errorBox.classList.remove("hidden");
-        }
-    });
+    try {
+      const sesion = await iniciarSesionConPin(idRancho, pin);
+      mostrarApp(sesion);
+    } catch (err) {
+      errorBox.textContent = err.message;
+      errorBox.classList.remove("hidden");
+    }
+  });
 }
 
 function actualizarBadgesCabecera() {
-    const nombreRancho = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
-    const etiquetasArea = {
-        FARMACIA: "💊 Farmacia",
-        ALMACEN: "📦 Almacén",
-        MANTENIMIENTO: "🛠️ Mantenimiento",
-        TODAS: "🌐 Todas las Áreas",
-    };
-    const etiquetaArea =
-        etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
+  const nombreRancho = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const etiquetasArea = {
+    FARMACIA: "💊 Farmacia",
+    ALMACEN: "📦 Almacén",
+    MANTENIMIENTO: "🛠️ Mantenimiento",
+    TODAS: "🌐 Todas las Áreas",
+  };
+  const etiquetaArea =
+    etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
 
-    document.getElementById("pc-rancho-badge").textContent =
-        `${nombreRancho} • ${etiquetaArea}`;
-    document.getElementById("mob-rancho-badge").textContent =
-        `${nombreRancho} • ${etiquetaArea}`;
+  document.getElementById("pc-rancho-badge").textContent =
+    `${nombreRancho} • ${etiquetaArea}`;
+  document.getElementById("mob-rancho-badge").textContent =
+    `${nombreRancho} • ${etiquetaArea}`;
 }
 
 async function mostrarApp(sesion) {
-    document.getElementById("login-screen").classList.add("hidden");
-    document.getElementById("app-shell").classList.remove("hidden");
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("app-shell").classList.remove("hidden");
 
-    actualizarBadgesCabecera();
-    document.getElementById("pc-user-name").textContent = sesion.nombre;
-    document.getElementById("mob-user-name").textContent = sesion.nombre;
+  actualizarBadgesCabecera();
+  document.getElementById("pc-user-name").textContent = sesion.nombre;
+  document.getElementById("mob-user-name").textContent = sesion.nombre;
 
-    if (sesion.rol === "ADMIN") {
-        document
-            .querySelectorAll(".admin-only")
-            .forEach((el) => el.classList.remove("hidden"));
-        const selectorAreaAdmin = document.getElementById("admin-area-switcher");
-        if (selectorAreaAdmin) {
-            selectorAreaAdmin.classList.remove("hidden");
-            const selectArea = document.getElementById("select-admin-area");
-            selectArea.value = state.activeAreaFilter;
-            selectArea.onchange = async() => {
-                state.activeAreaFilter = selectArea.value;
-                state.selectedProduct = null;
-                actualizarBadgesCabecera();
-                await actualizarContadorAlertas();
-                cambiarVista(state.activeView);
-            };
-        }
+  if (sesion.rol === "ADMIN") {
+    document
+      .querySelectorAll(".admin-only")
+      .forEach((el) => el.classList.remove("hidden"));
+    const selectorAreaAdmin = document.getElementById("admin-area-switcher");
+    if (selectorAreaAdmin) {
+      selectorAreaAdmin.classList.remove("hidden");
+      const selectArea = document.getElementById("select-admin-area");
+      selectArea.value = state.activeAreaFilter;
+      selectArea.onchange = async () => {
+        state.activeAreaFilter = selectArea.value;
+        state.selectedProduct = null;
+        actualizarBadgesCabecera();
+        await actualizarContadorAlertas();
+        cambiarVista(state.activeView);
+      };
     }
+  }
 
-    const handleLogout = async() => {
-        if (scanner) {
-            await scanner.stopCamera();
-            scanner.disableUsbScanner();
-        }
-        cerrarSesion();
-        location.reload();
-    };
-    document.getElementById("btn-logout-pc").onclick = handleLogout;
-    document.getElementById("btn-logout-mob").onclick = handleLogout;
+  const handleLogout = async () => {
+    if (scanner) {
+      await scanner.stopCamera();
+      scanner.disableUsbScanner();
+    }
+    cerrarSesion();
+    location.reload();
+  };
+  document.getElementById("btn-logout-pc").onclick = handleLogout;
+  document.getElementById("btn-logout-mob").onclick = handleLogout;
 
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-        btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
-    });
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
+  });
 
-    scanner = new DualScanner((codigo, source) =>
-        procesarCodigoEscaneado(codigo, source),
-    );
-    scanner.enableUsbScanner();
+  scanner = new DualScanner((codigo, source) =>
+    procesarCodigoEscaneado(codigo, source),
+  );
+  scanner.enableUsbScanner();
 
-    await actualizarContadorAlertas();
-    cambiarVista("escaner");
+  await actualizarContadorAlertas();
+  cambiarVista("escaner");
 }
 
 async function actualizarContadorAlertas() {
-    try {
-        const { bajoStock, caducidades } = await obtenerAlertasRancho(
-            state.activeRanchId,
-            state.activeAreaFilter,
-        );
-        const total = bajoStock.length + caducidades.length;
+  try {
+    const { bajoStock, caducidades } = await obtenerAlertasRancho(
+      state.activeRanchId,
+      state.activeAreaFilter,
+    );
+    const total = bajoStock.length + caducidades.length;
 
-        ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
-            const el = document.getElementById(id);
-            if (!el) return;
-            if (total > 0) {
-                el.textContent = total;
-                el.classList.remove("hidden");
-            } else {
-                el.classList.add("hidden");
-            }
-        });
-    } catch (e) {
-        console.warn("No se pudo actualizar contador de alertas:", e);
-    }
+    ["badge-alertas-pc", "badge-alertas-mob"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (total > 0) {
+        el.textContent = total;
+        el.classList.remove("hidden");
+      } else {
+        el.classList.add("hidden");
+      }
+    });
+  } catch (e) {
+    console.warn("No se pudo actualizar contador de alertas:", e);
+  }
 }
 
 async function cambiarVista(vista) {
-    state.activeView = vista;
-    window.__conteoRapidoActivo = false;
+  state.activeView = vista;
+  window.__conteoRapidoActivo = false;
 
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
-        const activo = btn.dataset.view === vista;
-        btn.classList.toggle("text-emerald-600", activo);
-        btn.classList.toggle("font-semibold", activo);
-    });
+  document.querySelectorAll(".nav-btn").forEach((btn) => {
+    const activo = btn.dataset.view === vista;
+    btn.classList.toggle("text-emerald-600", activo);
+    btn.classList.toggle("font-semibold", activo);
+  });
 
-    if (vista !== "escaner" && scanner) {
-        await scanner.stopCamera();
-    }
+  if (vista !== "escaner" && scanner) {
+    await scanner.stopCamera();
+  }
 
-    const container = document.getElementById("view-container");
-    if (vista === "escaner") renderVistaEscaner(container);
-    if (vista === "existencias") renderVistaExistencias(container);
-    if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
-    if (vista === "kardex") renderVistaKardex(container);
-    if (vista === "alertas") renderVistaAlertas(container);
-    if (vista === "sincronizacion") renderVistaSincronizacion(container);
-    if (vista === "global" && state.currentUser.rol === "ADMIN")
-        renderVistaGlobalAdmin(container);
+  const container = document.getElementById("view-container");
+  if (vista === "escaner") renderVistaEscaner(container);
+  if (vista === "existencias") renderVistaExistencias(container);
+  if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
+  if (vista === "kardex") renderVistaKardex(container);
+  if (vista === "alertas") renderVistaAlertas(container);
+  if (vista === "sincronizacion") renderVistaSincronizacion(container);
+  if (vista === "global" && state.currentUser.rol === "ADMIN")
+    renderVistaGlobalAdmin(container);
 }
 
 // ============================================================================
 // UTILIDADES: ETIQUETA CODE128 (NEXTEP 80MM), MONEDA Y EXPORTACIÓN EXCEL (.XLSX)
 // ============================================================================
 function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
-    if (!window.JsBarcode) {
-        mostrarToast("Librería de códigos de barra aún cargando.", "warning");
-        return;
-    }
+  if (!window.JsBarcode) {
+    mostrarToast("Librería de códigos de barra aún cargando.", "warning");
+    return;
+  }
 
-    const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    try {
-        window.JsBarcode(tempSvg, codigo, {
-            format: "CODE128",
-            width: 2.1,
-            height: 50,
-            displayValue: true,
-            fontSize: 13,
-            fontOptions: "bold",
-            margin: 0,
-            background: "#ffffff",
-            lineColor: "#000000"
-        });
-    } catch {
-        mostrarToast("Código no compatible para etiqueta de barras.", "error");
-        return;
-    }
+  const tempSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  try {
+    window.JsBarcode(tempSvg, codigo, {
+      format: "CODE128",
+      width: 2.1,
+      height: 50,
+      displayValue: true,
+      fontSize: 13,
+      fontOptions: "bold",
+      margin: 0,
+      background: "#ffffff",
+      lineColor: "#000000",
+    });
+  } catch {
+    mostrarToast("Código no compatible para etiqueta de barras.", "error");
+    return;
+  }
 
-    tempSvg.setAttribute("shape-rendering", "crispEdges");
-    tempSvg.style.width = "62mm";
-    tempSvg.style.height = "auto";
+  tempSvg.setAttribute("shape-rendering", "crispEdges");
+  tempSvg.style.width = "62mm";
+  tempSvg.style.height = "auto";
 
-    const win = window.open("", "_blank", "width=380,height=320");
-    win.document.write(`
+  const win = window.open("", "_blank", "width=380,height=320");
+  win.document.write(`
     <!doctype html>
     <html>
     <head>
@@ -536,6 +556,7 @@ function renderCarritoValeSalida() {
   if (!box) return;
 
   if (!valeSalidaItems.length) {
+    protocolosCargadosEnVale = [];
     box.innerHTML = `
       <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
         🛒 <b>Vale de salida vacío:</b> Escanea un producto o protocolo (<code>PROT-XXX</code>) arriba, o presiona <b>💉 Protocolos</b> para cargar un kit completo.
@@ -543,9 +564,23 @@ function renderCarritoValeSalida() {
     return;
   }
 
-  const opcionesDestino = AREAS_DESTINO_SALIDA.map(
-    (a) => `<option value="${a}">${a}</option>`,
-  ).join("");
+  // Si el vale viene de protocolos, restringir destino exclusivamente a HOSPITAL, PARIDAS y FRESCAS.
+  // Para productos individuales, mantener todas las áreas configuradas en AREAS_DESTINO_SALIDA.
+  const esValeDeProtocolos = protocolosCargadosEnVale.length > 0;
+  const listaDestinos = esValeDeProtocolos
+    ? CORRALES_PROTOCOLOS
+    : AREAS_DESTINO_SALIDA;
+
+  const opcionesDestino = listaDestinos
+    .map(
+      (a) =>
+        `<option value="${a}" ${esValeDeProtocolos && a === destinoProtocoloSeleccionado ? "selected" : ""}>${a}</option>`,
+    )
+    .join("");
+
+  const badgeProtocolos = esValeDeProtocolos
+    ? `<span class="text-xs bg-indigo-100 text-indigo-900 px-2.5 py-0.5 rounded-full font-bold ml-2">💉 ${protocolosCargadosEnVale.join(" + ")}</span>`
+    : "";
 
   const filas = valeSalidaItems
     .map(
@@ -571,11 +606,23 @@ function renderCarritoValeSalida() {
 
   box.innerHTML = `
     <div class="bg-white rounded-2xl shadow-md border-2 border-emerald-500 overflow-hidden">
-      <div class="bg-emerald-600 text-white px-5 py-3 flex items-center justify-between">
-        <span class="font-bold text-base">🛒 Vale de Salida Múltiple (${valeSalidaItems.length} producto${valeSalidaItems.length === 1 ? "" : "s"})</span>
-        <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg font-semibold">
-          Vaciar lista
-        </button>
+      <div class="bg-emerald-600 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center">
+          <span class="font-bold text-base">🛒 Vale de Salida Múltiple (${valeSalidaItems.length} producto${valeSalidaItems.length === 1 ? "" : "s"})</span>
+          ${badgeProtocolos}
+        </div>
+        <div class="flex items-center gap-2">
+          ${
+            esValeDeProtocolos
+              ? `<button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+                  + Agregar otro protocolo
+                </button>`
+              : ""
+          }
+          <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg font-semibold">
+            Vaciar lista
+          </button>
+        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12">
@@ -594,7 +641,9 @@ function renderCarritoValeSalida() {
                 </select>
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Área Destino</label>
+                <label class="block text-xs font-semibold text-slate-600 mb-1">
+                  ${esValeDeProtocolos ? "Corral Destino (Protocolos)" : "Área Destino"}
+                </label>
                 <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
                   ${opcionesDestino}
                 </select>
@@ -604,6 +653,7 @@ function renderCarritoValeSalida() {
             <div>
               <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Corral / Médico / Chofer (Para todo el vale)</label>
               <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega a médico Alberto"
+                value="${esValeDeProtocolos ? `Protocolos: ${protocolosCargadosEnVale.join(", ")}` : ""}"
                 class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
             </div>
           </div>
@@ -616,6 +666,15 @@ function renderCarritoValeSalida() {
       </div>
     </div>
   `;
+
+  if (esValeDeProtocolos) {
+    const selDest = document.getElementById("vale-destino-area");
+    if (selDest) {
+      selDest.addEventListener("change", (e) => {
+        destinoProtocoloSeleccionado = e.target.value;
+      });
+    }
+  }
 
   box.querySelectorAll(".inp-vale-cant").forEach((inp) => {
     inp.addEventListener("change", (e) => {
@@ -640,12 +699,16 @@ function renderCarritoValeSalida() {
   box.querySelectorAll(".btn-vale-del").forEach((btn) => {
     btn.addEventListener("click", () => {
       valeSalidaItems.splice(Number(btn.dataset.valeDel), 1);
+      if (!valeSalidaItems.length) {
+        protocolosCargadosEnVale = [];
+      }
       renderCarritoValeSalida();
     });
   });
 
   document.getElementById("btn-vaciar-vale").addEventListener("click", () => {
     valeSalidaItems.length = 0;
+    protocolosCargadosEnVale = [];
     renderCarritoValeSalida();
   });
 
@@ -672,6 +735,7 @@ function renderCarritoValeSalida() {
         });
 
         valeSalidaItems.length = 0;
+        protocolosCargadosEnVale = [];
         renderCarritoValeSalida();
 
         if (res.offline) {
@@ -816,13 +880,21 @@ function renderVistaEscaner(container) {
       const val = document.getElementById("input-buscar-nombre").value.trim();
       if (!val) return;
 
-      // Si escriben o escanean en el buscador un código de protocolo (PROT-...)
-      if (val.toUpperCase().startsWith("PROT-")) {
-        const cargado = await buscarYAgregarProtocoloPorCodigo(val, 1);
-        if (cargado) {
-          document.getElementById("input-buscar-nombre").value = "";
-          return;
+      // Normalizar si escriben o escanean en el buscador un código de protocolo (PROT-..., PROT'..., etc.)
+      const valNormalizado = normalizarCodigoProtocolo(val);
+      if (valNormalizado.startsWith("PROT-")) {
+        const cargado = await buscarYAgregarProtocoloPorCodigo(
+          valNormalizado,
+          1,
+        );
+        document.getElementById("input-buscar-nombre").value = "";
+        if (!cargado) {
+          mostrarToast(
+            `No se encontró el protocolo "${valNormalizado}" en ${state.activeRanchId}.`,
+            "warning",
+          );
         }
+        return;
       }
 
       const sugerenciasBox = document.getElementById("search-suggestions");
@@ -890,25 +962,30 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     return;
   }
 
-  // Interceptar si el código escaneado corresponde a un Protocolo de Farmacia (ej. PROT-001)
-  const codigoLimpio = String(codigo || "").trim().toUpperCase();
+  // Normalizar e interceptar si el código escaneado corresponde a un Protocolo de Farmacia (ej. PROT-AR1, PROT'AR1, PROT/AR1)
+  const codigoLimpio = normalizarCodigoProtocolo(codigo);
   if (codigoLimpio.startsWith("PROT-")) {
     if (state.activeView !== "escaner") {
       await cambiarVista("escaner");
     }
     const cargado = await buscarYAgregarProtocoloPorCodigo(codigoLimpio, 1);
+    const panel = document.getElementById("scan-result-panel");
     if (cargado) {
-      const panel = document.getElementById("scan-result-panel");
       if (panel) {
         panel.innerHTML = `
           <div class="bg-indigo-50 border border-indigo-200 p-6 rounded-2xl text-center space-y-1">
             <div class="text-sm font-bold text-indigo-900">💉 Protocolo cargado al vale: ${codigoLimpio}</div>
-            <div class="text-xs text-indigo-700">Revisa los insumos abajo en el Vale de Salida o sigue escaneando...</div>
+            <div class="text-xs text-indigo-700">Corral: <b>${destinoProtocoloSeleccionado}</b> • Sigue escaneando o confirma abajo.</div>
           </div>
         `;
       }
-      return;
+    } else {
+      mostrarToast(
+        `No se encontró el protocolo "${codigoLimpio}" en ${state.activeRanchId}.`,
+        "warning",
+      );
     }
+    return; // Nunca abrir formulario de Alta de producto para un código PROT-
   }
 
   if (state.activeView !== "escaner") {
@@ -2408,7 +2485,7 @@ async function renderVistaAlertas(container) {
 }
 
 // ============================================================================
-// VISTA 6: EXPORTACIÓN EXCEL (.XLSX) CON DISEÑO Y COLA OFFLINE
+// VISTA 6: EXPORTACIÓN EXCEL (.XLSX) CON HOJAS SEPARADAS POR CORRAL Y COLA OFFLINE
 // ============================================================================
 async function renderVistaSincronizacion(container) {
   const pendientes = await obtenerMovimientosPendientes(
@@ -2434,7 +2511,7 @@ async function renderVistaSincronizacion(container) {
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="font-bold text-lg text-slate-800">Exportar Reporte Excel — ${ranchoNombre}</h2>
-          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos registrados junto con el corte actual de existencias en formato Excel (.xlsx).</p>
+          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Hospital</b>, <b>Paridas</b> y <b>Frescas</b>) junto con el corte actual de existencias.</p>
         </div>
         <button id="btn-exportar-csv"
           class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-3 rounded-xl text-sm">
@@ -2496,27 +2573,67 @@ async function renderVistaSincronizacion(container) {
         ];
       });
 
+      const encabezadosMovs = [
+        "ID",
+        "Rancho",
+        "Área",
+        "Fecha",
+        "Tipo",
+        "Código",
+        "Producto",
+        "Lote",
+        "Caducidad",
+        "Cantidad",
+        "Destino / Motivo",
+        "Usuario",
+      ];
+
+      // Filtra movimientos cuyo destino (con o sin prefijo [VALE-XXXX]) corresponda a HOSPITAL, PARIDAS o FRESCAS
+      const filtrarPorCorral = (corral) =>
+        filasMovs.filter((f) => {
+          const destLimpio = String(f[10] || "")
+            .replace(/^\[[^\]]+\]\s*/, "")
+            .toUpperCase()
+            .trim();
+          return destLimpio.startsWith(corral);
+        });
+
+      const hojasCorrales = CORRALES_PROTOCOLOS.map((corral) => {
+        const filasCorral = filtrarPorCorral(corral);
+        return {
+          nombreHoja: `Hoja_${corral}`,
+          titulo: `HOJA DE SALIDAS Y PROTOCOLOS - ${corral} (${ranchoNombre.toUpperCase()})`,
+          subtitulo: `Usuario: ${state.currentUser.nombre} • Registros en ${corral}: ${filasCorral.length}`,
+          encabezados: encabezadosMovs,
+          filas: filasCorral.length
+            ? filasCorral
+            : [
+                [
+                  "-",
+                  ranchoNombre,
+                  "FARMACIA",
+                  "-",
+                  "SIN MOVIMIENTOS",
+                  "-",
+                  "-",
+                  "-",
+                  "-",
+                  0,
+                  corral,
+                  "-",
+                ],
+              ],
+        };
+      });
+
       descargarExcelEstilizado({
         nombreArchivo: `VetAlmacen_${state.activeRanchId}_${state.activeAreaFilter}_${new Date().toISOString().slice(0, 10)}.xlsx`,
         hojas: [
           {
             nombreHoja: "Movimientos",
-            titulo: `REPORTE DE MOVIMIENTOS - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
+            titulo: `REPORTE GENERAL DE MOVIMIENTOS - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
             subtitulo: `Usuario: ${state.currentUser.nombre} • Movimientos exportados: ${pendientes.length}`,
-            encabezados: [
-              "ID",
-              "Rancho",
-              "Área",
-              "Fecha",
-              "Tipo",
-              "Código",
-              "Producto",
-              "Lote",
-              "Caducidad",
-              "Cantidad",
-              "Destino / Motivo",
-              "Usuario",
-            ],
+            encabezados: encabezadosMovs,
             filas: filasMovs.length
               ? filasMovs
               : [
@@ -2536,6 +2653,7 @@ async function renderVistaSincronizacion(container) {
                   ],
                 ],
           },
+          ...hojasCorrales,
           {
             nombreHoja: "Existencias_Corte",
             titulo: `INVENTARIO ACTUAL - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
@@ -2565,7 +2683,7 @@ async function renderVistaSincronizacion(container) {
           pendientes.map((m) => m.id_movimiento),
         );
         mostrarToast(
-          "Excel generado y movimientos marcados como exportados.",
+          "Excel generado con hojas separadas y movimientos marcados como exportados.",
           "success",
         );
         renderVistaSincronizacion(container);
@@ -2614,7 +2732,10 @@ async function renderVistaGlobalAdmin(container) {
 
       if (m.tipo_movimiento === "SALIDA" && !esTraspaso) {
         gastoConsumo30d += importe;
-        const areaBase = (m.motivo_destino || "General").split(" - ")[0].trim();
+        const areaBase = (m.motivo_destino || "General")
+          .replace(/^\[[^\]]+\]\s*/, "")
+          .split(" - ")[0]
+          .trim();
         consumoPorArea[areaBase] = (consumoPorArea[areaBase] || 0) + importe;
 
         if (!rankingProductos[m.codigo_barras]) {
@@ -2892,11 +3013,46 @@ function obtenerAreaProtocoloActiva() {
     : "FARMACIA";
 }
 
+function sincronizarDestinoProtocoloEnVale(nuevoDestino) {
+  destinoProtocoloSeleccionado = CORRALES_PROTOCOLOS.includes(nuevoDestino)
+    ? nuevoDestino
+    : "HOSPITAL";
+  const selectVale = document.getElementById("vale-destino-area");
+  if (selectVale && protocolosCargadosEnVale.length > 0) {
+    selectVale.value = destinoProtocoloSeleccionado;
+  }
+  actualizarBarraResumenModalProtocolos();
+}
+
+function actualizarBarraResumenModalProtocolos() {
+  const barra = document.getElementById("barra-resumen-vale-modal");
+  const texto = document.getElementById("texto-resumen-vale-modal");
+  if (!barra || !texto) return;
+
+  if (!valeSalidaItems.length) {
+    barra.classList.add("hidden");
+    return;
+  }
+
+  barra.classList.remove("hidden");
+  const resumenProts = protocolosCargadosEnVale.length
+    ? ` (${protocolosCargadosEnVale.join(" + ")})`
+    : "";
+  texto.textContent = `🛒 Corral: ${destinoProtocoloSeleccionado} • ${valeSalidaItems.length} producto(s) acumulados${resumenProts}`;
+}
+
 async function abrirModalProtocolos() {
   const modal = document.getElementById("modal-protocolos");
   if (!modal) return;
   modal.classList.remove("hidden");
+
+  const selectCorral = document.getElementById("protocolo-destino-corral");
+  if (selectCorral) {
+    selectCorral.value = destinoProtocoloSeleccionado;
+  }
+
   cambiarTabProtocolo("usar");
+  actualizarBarraResumenModalProtocolos();
   await poblarDatalistProductosProtocolo();
   await cargarProtocolosFarmacia();
 }
@@ -3067,7 +3223,7 @@ function renderizarListaProtocolos(lista) {
             class="w-20 px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm font-bold text-center" />
           <button type="button" onclick="cargarProtocoloDesdeModal(${p.id_protocolo})"
             class="flex-1 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition cursor-pointer">
-            + Cargar al Vale
+            + Sumar al Vale
           </button>
         </div>
       </div>`;
@@ -3099,18 +3255,22 @@ async function cargarProtocoloDesdeModal(idProtocolo) {
   const dosis = parseFloat(inputDosis?.value || "1");
   if (!prot) return;
 
+  const selectCorral = document.getElementById("protocolo-destino-corral");
+  if (selectCorral) {
+    destinoProtocoloSeleccionado = selectCorral.value;
+  }
+
   if (state.activeView !== "escaner") {
     await cambiarVista("escaner");
   }
 
   await agregarProtocoloAlVale(prot, dosis);
-  cerrarModalProtocolos();
+  if (inputDosis) inputDosis.value = "1";
+  actualizarBarraResumenModalProtocolos();
 }
 
 async function buscarYAgregarProtocoloPorCodigo(codigoEscaneado, dosis = 1) {
-  const codigoLimpio = String(codigoEscaneado || "")
-    .trim()
-    .toUpperCase();
+  const codigoLimpio = normalizarCodigoProtocolo(codigoEscaneado);
   if (!codigoLimpio) return false;
 
   const db = getSupabaseClientProtocolos();
@@ -3201,8 +3361,14 @@ async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
   }
 
   if (lotesAgregados > 0) {
+    const claveCorta = (
+      protocolo.codigo_protocolo || protocolo.nombre_protocolo
+    ).replace(/^PROT-/i, "");
+    protocolosCargadosEnVale.push(`${claveCorta} x${dosis}`);
+    renderCarritoValeSalida();
+
     mostrarToast(
-      `💉 Protocolo "${protocolo.nombre_protocolo}" (x${dosis}) agregado al vale.`,
+      `💉 Protocolo "${protocolo.nombre_protocolo}" (x${dosis}) agregado → ${destinoProtocoloSeleccionado}.`,
       "success",
     );
   }
@@ -3441,6 +3607,7 @@ Object.assign(window, {
   resetFormProtocolo,
   guardarProtocoloFarmacia,
   cargarProtocoloDesdeModal,
+  sincronizarDestinoProtocoloEnVale,
   imprimirEtiquetaProtocoloById,
   editarProtocoloById,
 });
