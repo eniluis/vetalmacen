@@ -286,10 +286,10 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
   try {
     window.JsBarcode(tempSvg, codigo, {
       format: "CODE128",
-      width: 2.1,
-      height: 50,
+      width: 1.8,
+      height: 38,
       displayValue: true,
-      fontSize: 13,
+      fontSize: 12,
       fontOptions: "bold",
       margin: 0,
       background: "#ffffff",
@@ -301,10 +301,11 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
   }
 
   tempSvg.setAttribute("shape-rendering", "crispEdges");
-  tempSvg.style.width = "62mm";
+  tempSvg.style.width = "54mm";
+  tempSvg.style.maxWidth = "100%";
   tempSvg.style.height = "auto";
 
-  const win = window.open("", "_blank", "width=380,height=320");
+  const win = window.open("", "_blank", "width=340,height=260");
   win.document.write(`
     <!doctype html>
     <html>
@@ -313,7 +314,7 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
       <title></title>
       <style>
         @page {
-          size: 80mm 45mm;
+          size: 80mm 40mm portrait;
           margin: 0mm;
         }
         * {
@@ -323,11 +324,16 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
         }
         html, body {
           width: 80mm;
+          height: 40mm;
+          overflow: hidden;
           background: #fff;
           color: #000;
           font-family: Arial, Helvetica, sans-serif;
+          display: flex;
+          align-items: center;
+          justify-content: center;
           text-align: center;
-          padding: 3mm 4mm 2mm 4mm;
+          padding: 2mm 4mm;
           -webkit-print-color-adjust: exact;
           print-color-adjust: exact;
         }
@@ -338,16 +344,21 @@ function imprimirEtiquetaCodigo(codigo, nombreProducto, subtexto = "") {
         }
         .titulo {
           font-weight: 800;
-          font-size: 11.5px;
-          line-height: 1.15;
+          font-size: 11px;
+          line-height: 1.1;
           margin-bottom: 1mm;
-          word-wrap: break-word;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         .sub {
-          font-size: 9px;
+          font-size: 8.5px;
           font-weight: 600;
+          line-height: 1.1;
           margin-bottom: 1.5mm;
-          word-wrap: break-word;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
         }
         svg {
           display: block;
