@@ -110,6 +110,13 @@
             </button>
 
             <button
+              data-view="historial-protocolos"
+              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📋</span> Protocolos Aplicados
+            </button>
+
+            <button
               data-view="existencias"
               class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
@@ -237,6 +244,12 @@
           <span class="text-lg">💉</span> Protocolos
         </button>
         <button
+          data-view="historial-protocolos"
+          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📋</span> Salidas Prot.
+        </button>
+        <button
           data-view="existencias"
           class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
@@ -303,7 +316,7 @@
                 Protocolos y Jeringas Preparadas
               </h3>
               <p class="text-xs text-slate-300">
-                Selecciona el corral destino y acumula uno o varios tratamientos en el vale
+                Selecciona el corral destino, arete(s) y acumula uno o varios tratamientos en el vale
               </p>
             </div>
           </div>
@@ -343,11 +356,11 @@
             <div
               class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200"
             >
-              <div class="sm:col-span-5">
+              <div class="sm:col-span-4">
                 <label
                   class="block text-[11px] font-bold text-indigo-950 uppercase mb-1"
                 >
-                  📍 Corral Destino (Solo Protocolos)
+                  📍 Corral Destino
                 </label>
                 <select
                   id="protocolo-destino-corral"
@@ -357,10 +370,26 @@
                   <option value="HOSPITAL">🏥 HOSPITAL</option>
                   <option value="PARIDAS">🐄 PARIDAS</option>
                   <option value="FRESCAS">🥛 FRESCAS</option>
+                  <option value="CRIANZA">🐮 CRIANZA</option>
                 </select>
               </div>
 
-              <div class="sm:col-span-7">
+              <div class="sm:col-span-4">
+                <label
+                  class="block text-[11px] font-bold text-indigo-950 uppercase mb-1"
+                >
+                  🐄 Arete(s) / Vaca(s)
+                </label>
+                <input
+                  type="text"
+                  id="protocolo-vacas-input"
+                  oninput="sincronizarVacasProtocoloEnVale(this.value)"
+                  placeholder="Ej. 4521, 8830"
+                  class="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
+                />
+              </div>
+
+              <div class="sm:col-span-4">
                 <label
                   class="block text-[11px] font-bold text-slate-600 uppercase mb-1"
                 >
@@ -370,8 +399,8 @@
                   type="text"
                   id="filtro-protocolos"
                   oninput="filtrarListaProtocolos()"
-                  placeholder="Buscar protocolo por nombre o código (ej. AR1, P1, PROT-001)..."
-                  class="w-full px-3.5 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
+                  placeholder="Ej. AR1, P1, PROT-001..."
+                  class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
                 />
               </div>
             </div>
@@ -550,7 +579,7 @@
       </div>
     </div>
 
-    <script type="module" src="./js/app.js?v=15"></script>
+    <script type="module" src="./js/app.js?v=19"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js");

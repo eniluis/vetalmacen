@@ -45,9 +45,11 @@ let modoPistoleoDirecto = false;
 let LISTA_PROTOCOLOS_CACHE = [];
 let INSUMOS_PROTOCOLO_TEMP = [];
 let CATALOGO_PROTOCOLO_MAP = new Map();
-const CORRALES_PROTOCOLOS = ["HOSPITAL", "PARIDAS", "FRESCAS"];
+const CORRALES_PROTOCOLOS = ["HOSPITAL", "PARIDAS", "FRESCAS", "CRIANZA"];
 let destinoProtocoloSeleccionado = "HOSPITAL";
 let protocolosCargadosEnVale = [];
+let vacasProtocoloSeleccionadas = "";
+let ultimoMedicoCapturado = "";
 
 function normalizarCodigoProtocolo(raw) {
   return String(raw || "")
@@ -260,6 +262,8 @@ async function cambiarVista(vista) {
 
   const container = document.getElementById("view-container");
   if (vista === "escaner") renderVistaEscaner(container);
+  if (vista === "historial-protocolos")
+    renderVistaProtocolosAplicados(container);
   if (vista === "existencias") renderVistaExistencias(container);
   if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
   if (vista === "kardex") renderVistaKardex(container);
@@ -557,6 +561,10 @@ function renderCarritoValeSalida() {
 
   if (!valeSalidaItems.length) {
     protocolosCargadosEnVale = [];
+    vacasProtocoloSeleccionadas = "";
+    const inpModalVacas = document.getElementById("protocolo-vacas-input");
+    if (inpModalVacas) inpModalVacas.value = "";
+
     box.innerHTML = `
       <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
         🛒 <b>Vale de salida vacío:</b> Escanea un producto o protocolo (<code>PROT-XXX</code>) arriba, o presiona <b>💉 Protocolos</b> para cargar un kit completo.
@@ -564,8 +572,8 @@ function renderCarritoValeSalida() {
     return;
   }
 
-  // Si el vale viene de protocolos, restringir destino exclusivamente a HOSPITAL, PARIDAS y FRESCAS.
-  // Para productos individuales, mantener todas las áreas configuradas en AREAS_DESTINO_SALIDA.
+  // Si el vale viene de protocolos, restringe destino exclusivamente a HOSPITAL, PARIDAS, FRESCAS y CRIANZA.
+  // Para productos individuales, mantiene todas las áreas configuradas en AREAS_DESTINO_SALIDA.
   const esValeDeProtocolos = protocolosCargadosEnVale.length > 0;
   const listaDestinos = esValeDeProtocolos
     ? CORRALES_PROTOCOLOS
@@ -603,6 +611,71 @@ function renderCarritoValeSalida() {
       </div>`,
     )
     .join("");
+
+  // Bloque inferior del formulario:
+  // - Si es vale de protocolos: muestra indicador fijo no editable de los protocolos + input obligatorio de Vacas + input de Médico.
+  // - Si es salida normal de productos: muestra Vacas (opcional), Médico (opcional) y Detalle libre.
+  const bloqueCamposDetalle = esValeDeProtocolos
+    ? `
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">
+          💉 Protocolo(s) en este vale (Indicador fijo)
+        </label>
+        <div class="w-full rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-xs font-bold text-indigo-950 select-none flex items-center justify-between">
+          <span>Protocolos: ${protocolosCargadosEnVale.join(", ")}</span>
+          <span class="text-[10px] uppercase tracking-wider text-indigo-600 bg-white px-2 py-0.5 rounded border border-indigo-200">Solo lectura</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-indigo-900 mb-1">
+            🐄 Número de Vaca(s) / Arete(s) *
+          </label>
+          <input id="vale-vacas" type="text" required
+            placeholder="Ej. 4521, 8830"
+            value="${vacasProtocoloSeleccionadas}"
+            class="w-full rounded-xl border border-indigo-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">
+            🩺 Nombre del Médico *
+          </label>
+          <input id="vale-medico" type="text" required
+            placeholder="Ej. MED ROBERTO"
+            value="${ultimoMedicoCapturado}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+        </div>
+      </div>
+    `
+    : `
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">
+            🐄 Vaca(s) / Arete(s) (Opcional)
+          </label>
+          <input id="vale-vacas" type="text"
+            placeholder="Ej. 4521"
+            value="${vacasProtocoloSeleccionadas}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">
+            🩺 Médico / Responsable (Opcional)
+          </label>
+          <input id="vale-medico" type="text"
+            placeholder="Ej. MED ROBERTO"
+            value="${ultimoMedicoCapturado}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm uppercase" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Corral / Observación</label>
+        <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega urgente"
+          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+      </div>
+    `;
 
   box.innerHTML = `
     <div class="bg-white rounded-2xl shadow-md border-2 border-emerald-500 overflow-hidden">
@@ -650,12 +723,7 @@ function renderCarritoValeSalida() {
               </div>
             </div>
 
-            <div>
-              <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Corral / Médico / Chofer (Para todo el vale)</label>
-              <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega a médico Alberto"
-                value="${esValeDeProtocolos ? `Protocolos: ${protocolosCargadosEnVale.join(", ")}` : ""}"
-                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
-            </div>
+            ${bloqueCamposDetalle}
           </div>
 
           <button type="submit" id="btn-confirmar-vale-submit"
@@ -674,6 +742,22 @@ function renderCarritoValeSalida() {
         destinoProtocoloSeleccionado = e.target.value;
       });
     }
+  }
+
+  const inpVacasVale = document.getElementById("vale-vacas");
+  if (inpVacasVale) {
+    inpVacasVale.addEventListener("input", (e) => {
+      vacasProtocoloSeleccionadas = e.target.value;
+      const inpModal = document.getElementById("protocolo-vacas-input");
+      if (inpModal) inpModal.value = vacasProtocoloSeleccionadas;
+    });
+  }
+
+  const inpMedicoVale = document.getElementById("vale-medico");
+  if (inpMedicoVale) {
+    inpMedicoVale.addEventListener("input", (e) => {
+      ultimoMedicoCapturado = e.target.value.toUpperCase();
+    });
   }
 
   box.querySelectorAll(".inp-vale-cant").forEach((inp) => {
@@ -701,6 +785,7 @@ function renderCarritoValeSalida() {
       valeSalidaItems.splice(Number(btn.dataset.valeDel), 1);
       if (!valeSalidaItems.length) {
         protocolosCargadosEnVale = [];
+        vacasProtocoloSeleccionadas = "";
       }
       renderCarritoValeSalida();
     });
@@ -709,6 +794,7 @@ function renderCarritoValeSalida() {
   document.getElementById("btn-vaciar-vale").addEventListener("click", () => {
     valeSalidaItems.length = 0;
     protocolosCargadosEnVale = [];
+    vacasProtocoloSeleccionadas = "";
     renderCarritoValeSalida();
   });
 
@@ -722,8 +808,31 @@ function renderCarritoValeSalida() {
 
       const tipo = document.getElementById("vale-tipo").value;
       const areaDest = document.getElementById("vale-destino-area").value;
-      const detalle = document.getElementById("vale-motivo").value.trim();
-      const motivoFinal = detalle ? `${areaDest} - ${detalle}` : areaDest;
+      const vacasTxt = (
+        document.getElementById("vale-vacas")?.value || ""
+      ).trim();
+      const medicoTxt = (document.getElementById("vale-medico")?.value || "")
+        .trim()
+        .toUpperCase();
+      const detalleLibre = (
+        document.getElementById("vale-motivo")?.value || ""
+      ).trim();
+
+      if (medicoTxt) {
+        ultimoMedicoCapturado = medicoTxt;
+      }
+
+      const partesDetalle = [
+        vacasTxt ? `Vacas: ${vacasTxt}` : "",
+        medicoTxt ? `Médico: ${medicoTxt}` : "",
+        esValeDeProtocolos
+          ? `Protocolos: ${protocolosCargadosEnVale.join(", ")}`
+          : detalleLibre,
+      ].filter(Boolean);
+
+      const motivoFinal = partesDetalle.length
+        ? `${areaDest} - ${partesDetalle.join(" | ")}`
+        : areaDest;
 
       try {
         const res = await registrarValeSalidaMultiple({
@@ -736,6 +845,7 @@ function renderCarritoValeSalida() {
 
         valeSalidaItems.length = 0;
         protocolosCargadosEnVale = [];
+        vacasProtocoloSeleccionadas = "";
         renderCarritoValeSalida();
 
         if (res.offline) {
@@ -880,7 +990,6 @@ function renderVistaEscaner(container) {
       const val = document.getElementById("input-buscar-nombre").value.trim();
       if (!val) return;
 
-      // Normalizar si escriben o escanean en el buscador un código de protocolo (PROT-..., PROT'..., etc.)
       const valNormalizado = normalizarCodigoProtocolo(val);
       if (valNormalizado.startsWith("PROT-")) {
         const cargado = await buscarYAgregarProtocoloPorCodigo(
@@ -962,7 +1071,6 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     return;
   }
 
-  // Normalizar e interceptar si el código escaneado corresponde a un Protocolo de Farmacia (ej. PROT-AR1, PROT'AR1, PROT/AR1)
   const codigoLimpio = normalizarCodigoProtocolo(codigo);
   if (codigoLimpio.startsWith("PROT-")) {
     if (state.activeView !== "escaner") {
@@ -975,24 +1083,26 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
         panel.innerHTML = `
           <div class="bg-indigo-50 border border-indigo-200 p-6 rounded-2xl text-center space-y-1">
             <div class="text-sm font-bold text-indigo-900">💉 Protocolo cargado al vale: ${codigoLimpio}</div>
-            <div class="text-xs text-indigo-700">Corral: <b>${destinoProtocoloSeleccionado}</b> • Sigue escaneando o confirma abajo.</div>
+            <div class="text-xs text-indigo-700">Corral: <b>${destinoProtocoloSeleccionado}</b> • Ingresa el arete de la(s) vaca(s) y el médico abajo.</div>
           </div>
         `;
       }
+      setTimeout(() => {
+        document.getElementById("vale-vacas")?.focus();
+      }, 100);
     } else {
       mostrarToast(
         `No se encontró el protocolo "${codigoLimpio}" en ${state.activeRanchId}.`,
         "warning",
       );
     }
-    return; // Nunca abrir formulario de Alta de producto para un código PROT-
+    return;
   }
 
   if (state.activeView !== "escaner") {
     await cambiarVista("escaner");
   }
 
-  // Si NO está el pistoleo directo y ya tenemos el mismo producto abierto, sumar +1 en el input
   const inputCantActual = document.getElementById("mov-cantidad");
   if (
     !modoPistoleoDirecto &&
@@ -1046,7 +1156,6 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       return;
     }
 
-    // MODO PISTOLEO DIRECTO: si viene del escáner y tiene lote disponible, agregar +1 directo al vale
     if (
       modoPistoleoDirecto &&
       source !== "MANUAL" &&
@@ -2324,7 +2433,7 @@ async function renderVistaKardex(container) {
                     <span class="text-xs text-slate-500">${areaNombre} • Últimos ${movs.length} movimientos registrados</span>
                 </div>
                 <div class="flex flex-wrap gap-2">
-                    <input id="filtro-kardex-txt" type="text" placeholder="Buscar producto, folio VALE, destino o usuario..."
+                    <input id="filtro-kardex-txt" type="text" placeholder="Buscar producto, folio VALE, vaca, médico o usuario..."
                         class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none" />
                     <select id="filtro-kardex-tipo" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs">
                         <option value="TODOS">Todos los tipos</option>
@@ -2511,7 +2620,7 @@ async function renderVistaSincronizacion(container) {
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="font-bold text-lg text-slate-800">Exportar Reporte Excel — ${ranchoNombre}</h2>
-          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Hospital</b>, <b>Paridas</b> y <b>Frescas</b>) junto con el corte actual de existencias.</p>
+          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Hospital</b>, <b>Paridas</b>, <b>Frescas</b> y <b>Crianza</b>) junto con el corte actual de existencias.</p>
         </div>
         <button id="btn-exportar-csv"
           class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-3 rounded-xl text-sm">
@@ -2584,11 +2693,10 @@ async function renderVistaSincronizacion(container) {
         "Lote",
         "Caducidad",
         "Cantidad",
-        "Destino / Motivo",
+        "Destino / Vacas / Médico / Protocolo",
         "Usuario",
       ];
 
-      // Filtra movimientos cuyo destino (con o sin prefijo [VALE-XXXX]) corresponda a HOSPITAL, PARIDAS o FRESCAS
       const filtrarPorCorral = (corral) =>
         filasMovs.filter((f) => {
           const destLimpio = String(f[10] || "")
@@ -3005,6 +3113,235 @@ async function renderVistaGlobalAdmin(container) {
 }
 
 // ============================================================================
+// VISTA: PROTOCOLOS APLICADOS (SALIDAS REGISTRADAS DE PROTOCOLOS)
+// ============================================================================
+async function renderVistaProtocolosAplicados(container) {
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 class="font-bold text-lg text-slate-800">📋 Protocolos Aplicados (Salidas) — ${ranchoNombre}</h2>
+          <p class="text-xs text-slate-500">Historial agrupado por vale de los protocolos a los que se les ha dado salida, con corral, vaca y médico.</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <select id="filtro-salida-prot-corral" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+            <option value="TODOS">Todos los corrales</option>
+            <option value="HOSPITAL">🏥 HOSPITAL</option>
+            <option value="PARIDAS">🐄 PARIDAS</option>
+            <option value="FRESCAS">🥛 FRESCAS</option>
+            <option value="CRIANZA">🐮 CRIANZA</option>
+          </select>
+
+          <input
+            type="text"
+            id="filtro-salida-prot-txt"
+            placeholder="Buscar vaca, médico, protocolo, folio o producto..."
+            class="w-full sm:w-64 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-indigo-600 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div id="contenedor-salidas-protocolos" class="space-y-3">
+        <div class="bg-white p-8 rounded-2xl text-center text-sm text-slate-500">Cargando salidas de protocolos...</div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
+
+    // Incluye salidas con "Protocolos:" y salidas múltiples hacia corrales de protocolo (como vales anteriores)
+    const movsProtocolos = (movs || []).filter((m) => {
+      if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
+        return false;
+      }
+      const dest = String(m.motivo_destino || "");
+      if (dest.includes("Protocolos:")) return true;
+
+      const sinFolio = dest.replace(/^\[[^\]]+\]\s*/, "").toUpperCase();
+      return (
+        dest.startsWith("[VALE-") &&
+        CORRALES_PROTOCOLOS.some((c) => sinFolio.startsWith(c))
+      );
+    });
+
+    // Agrupar por folio [VALE-XXXX] para mostrar cada aplicación de protocolo en una sola tarjeta
+    const gruposMap = new Map();
+
+    for (const m of movsProtocolos) {
+      const rawMotivo = String(m.motivo_destino || "");
+      const matchFolio = rawMotivo.match(/^\[(VALE-[^\]]+)\]\s*(.*)$/);
+      const folio = matchFolio ? matchFolio[1] : `MOV-${m.id_movimiento}`;
+      const resto = matchFolio ? matchFolio[2] : rawMotivo;
+
+      const [corralPart, detallePart = ""] = resto.split(" - ");
+      const corral = (corralPart || "GENERAL").trim().toUpperCase();
+
+      let vacas = "";
+      let medico = "";
+      let protocolosTxt = "";
+
+      for (const seg of detallePart.split("|").map((s) => s.trim())) {
+        if (!seg) continue;
+        if (seg.startsWith("Vacas:")) {
+          vacas = seg.replace("Vacas:", "").trim();
+        } else if (seg.startsWith("Médico:")) {
+          medico = seg.replace("Médico:", "").trim();
+        } else if (seg.startsWith("Protocolos:")) {
+          protocolosTxt = seg.replace("Protocolos:", "").trim();
+        } else if (!medico) {
+          // Compatibilidad con registros anteriores como "MED ROBERTO"
+          medico = seg;
+        }
+      }
+
+      if (!gruposMap.has(folio)) {
+        gruposMap.set(folio, {
+          folio,
+          fecha: m.fecha_movimiento,
+          corral,
+          vacas,
+          medico,
+          protocolos: protocolosTxt || "Salida de Protocolo",
+          usuario: m.id_usuario,
+          insumos: [],
+        });
+      }
+
+      const prod = m.productos_almacen || {};
+      const lote = m.inventario_lotes || {};
+      gruposMap.get(folio).insumos.push({
+        nombre: prod.nombre || m.codigo_barras,
+        codigo: m.codigo_barras,
+        cantidad: m.cantidad,
+        unidad: prod.unidad_medida || "",
+        lote: lote.numero_lote || "N/A",
+      });
+    }
+
+    const listaVales = Array.from(gruposMap.values());
+    const contenedor = document.getElementById("contenedor-salidas-protocolos");
+
+    const badgeCorral = (c) => {
+      if (c === "HOSPITAL")
+        return `<span class="bg-red-100 text-red-800 px-2.5 py-0.5 rounded-full text-xs font-bold">🏥 HOSPITAL</span>`;
+      if (c === "PARIDAS")
+        return `<span class="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full text-xs font-bold">🐄 PARIDAS</span>`;
+      if (c === "FRESCAS")
+        return `<span class="bg-sky-100 text-sky-800 px-2.5 py-0.5 rounded-full text-xs font-bold">🥛 FRESCAS</span>`;
+      if (c === "CRIANZA")
+        return `<span class="bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded-full text-xs font-bold">🐮 CRIANZA</span>`;
+      return `<span class="bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full text-xs font-bold">${c}</span>`;
+    };
+
+    const renderTarjetasSalidas = (items) => {
+      if (!items.length) {
+        contenedor.innerHTML = `
+          <div class="bg-white p-8 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
+            No hay salidas de protocolos registradas con esos filtros.
+          </div>`;
+        return;
+      }
+
+      contenedor.innerHTML = items
+        .map((g) => {
+          const fechaFmt = new Date(g.fecha).toLocaleString("es-MX", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+
+          const filasInsumos = g.insumos
+            .map(
+              (ins) => `
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0 text-xs">
+                <div>
+                  <span class="font-semibold text-slate-800">${ins.nombre}</span>
+                  <span class="text-[11px] text-slate-400 font-mono ml-1">(Lote: ${ins.lote})</span>
+                </div>
+                <span class="font-mono font-bold text-slate-900">${ins.cantidad} ${ins.unidad}</span>
+              </div>`,
+            )
+            .join("");
+
+          return `
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded bg-indigo-600 text-white font-mono text-xs font-bold">
+                    💉 ${g.protocolos}
+                  </span>
+                  ${badgeCorral(g.corral)}
+                  ${
+                    g.vacas
+                      ? `<span class="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-bold">🐄 Vaca(s): ${g.vacas}</span>`
+                      : ""
+                  }
+                  ${
+                    g.medico
+                      ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 text-xs font-bold">🩺 ${g.medico}</span>`
+                      : ""
+                  }
+                </div>
+                <div class="text-right text-xs text-slate-500">
+                  <span class="font-mono font-semibold text-slate-700">${g.folio}</span> • ${fechaFmt}
+                </div>
+              </div>
+
+              <div class="bg-slate-50 rounded-xl px-3.5 py-1.5 border border-slate-100">
+                ${filasInsumos}
+              </div>
+            </div>`;
+        })
+        .join("");
+    };
+
+    renderTarjetasSalidas(listaVales);
+
+    const filtrarSalidas = () => {
+      const corralSel = document.getElementById(
+        "filtro-salida-prot-corral",
+      ).value;
+      const q = document
+        .getElementById("filtro-salida-prot-txt")
+        .value.trim()
+        .toLowerCase();
+
+      const filtrados = listaVales.filter((g) => {
+        const matchCorral = corralSel === "TODOS" || g.corral === corralSel;
+        const matchTxt =
+          !q ||
+          g.folio.toLowerCase().includes(q) ||
+          g.protocolos.toLowerCase().includes(q) ||
+          g.vacas.toLowerCase().includes(q) ||
+          g.medico.toLowerCase().includes(q) ||
+          g.corral.toLowerCase().includes(q) ||
+          g.insumos.some((i) => i.nombre.toLowerCase().includes(q));
+        return matchCorral && matchTxt;
+      });
+
+      renderTarjetasSalidas(filtrados);
+    };
+
+    document
+      .getElementById("filtro-salida-prot-corral")
+      ?.addEventListener("change", filtrarSalidas);
+    document
+      .getElementById("filtro-salida-prot-txt")
+      ?.addEventListener("input", filtrarSalidas);
+  } catch (err) {
+    document.getElementById("contenedor-salidas-protocolos").innerHTML =
+      `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar salidas de protocolos: ${err.message}</div>`;
+  }
+}
+
+// ============================================================================
 // MÓDULO DE PROTOCOLOS DE FARMACIA (KITS / JERINGAS PREPARADAS + ETIQUETA 80MM)
 // ============================================================================
 function obtenerAreaProtocoloActiva() {
@@ -3024,6 +3361,15 @@ function sincronizarDestinoProtocoloEnVale(nuevoDestino) {
   actualizarBarraResumenModalProtocolos();
 }
 
+function sincronizarVacasProtocoloEnVale(valor) {
+  vacasProtocoloSeleccionadas = String(valor || "");
+  const inpVale = document.getElementById("vale-vacas");
+  if (inpVale) {
+    inpVale.value = vacasProtocoloSeleccionadas;
+  }
+  actualizarBarraResumenModalProtocolos();
+}
+
 function actualizarBarraResumenModalProtocolos() {
   const barra = document.getElementById("barra-resumen-vale-modal");
   const texto = document.getElementById("texto-resumen-vale-modal");
@@ -3038,7 +3384,10 @@ function actualizarBarraResumenModalProtocolos() {
   const resumenProts = protocolosCargadosEnVale.length
     ? ` (${protocolosCargadosEnVale.join(" + ")})`
     : "";
-  texto.textContent = `🛒 Corral: ${destinoProtocoloSeleccionado} • ${valeSalidaItems.length} producto(s) acumulados${resumenProts}`;
+  const resumenVacas = vacasProtocoloSeleccionadas.trim()
+    ? ` • Vacas: ${vacasProtocoloSeleccionadas.trim()}`
+    : "";
+  texto.textContent = `🛒 Corral: ${destinoProtocoloSeleccionado}${resumenVacas} • ${valeSalidaItems.length} producto(s)${resumenProts}`;
 }
 
 async function abrirModalProtocolos() {
@@ -3049,6 +3398,11 @@ async function abrirModalProtocolos() {
   const selectCorral = document.getElementById("protocolo-destino-corral");
   if (selectCorral) {
     selectCorral.value = destinoProtocoloSeleccionado;
+  }
+
+  const inpVacasModal = document.getElementById("protocolo-vacas-input");
+  if (inpVacasModal) {
+    inpVacasModal.value = vacasProtocoloSeleccionadas;
   }
 
   cambiarTabProtocolo("usar");
@@ -3258,6 +3612,11 @@ async function cargarProtocoloDesdeModal(idProtocolo) {
   const selectCorral = document.getElementById("protocolo-destino-corral");
   if (selectCorral) {
     destinoProtocoloSeleccionado = selectCorral.value;
+  }
+
+  const inpVacasModal = document.getElementById("protocolo-vacas-input");
+  if (inpVacasModal) {
+    vacasProtocoloSeleccionadas = inpVacasModal.value;
   }
 
   if (state.activeView !== "escaner") {
@@ -3608,6 +3967,7 @@ Object.assign(window, {
   guardarProtocoloFarmacia,
   cargarProtocoloDesdeModal,
   sincronizarDestinoProtocoloEnVale,
+  sincronizarVacasProtocoloEnVale,
   imprimirEtiquetaProtocoloById,
   editarProtocoloById,
 });
