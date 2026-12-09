@@ -15,7 +15,7 @@ import {
   restaurarSesion,
   cerrarSesion,
 } from "./auth.js?v=13";
-import { DualScanner } from "./scanner.js?v=13";
+import { DualScanner } from "./scanner.js?v=14";
 import {
   cargarColaOffline,
   sincronizarColaOffline,
@@ -40,6 +40,7 @@ import { mostrarToast } from "./ui.js?v=13";
 let scanner = null;
 const valeSalidaItems = [];
 let modoPistoleoDirecto = false;
+window.__pistoleoDirectoActivo = false;
 
 // Variables para Protocolos de Farmacia
 let LISTA_PROTOCOLOS_CACHE = [];
@@ -56,6 +57,16 @@ function normalizarCodigoProtocolo(raw) {
     .trim()
     .toUpperCase()
     .replace(/^PROT[\s'\/_?¿-]+/, "PROT-");
+}
+
+function normalizarCodigoInternoEscaneado(raw) {
+  const limpio = String(raw || "")
+    .trim()
+    .toUpperCase();
+  if (/^INT[\s'\/_?¿-]+/.test(limpio)) {
+    return limpio.replace(/['\/_?¿]+/g, "-").replace(/-+/g, "-");
+  }
+  return limpio;
 }
 
 function getSupabaseClientProtocolos() {
@@ -583,8 +594,6 @@ function renderCarritoValeSalida() {
     return;
   }
 
-  // Si el vale viene de protocolos, restringe destino exclusivamente a HOSPITAL, PARIDAS, FRESCAS y CRIANZA.
-  // Para productos individuales, mantiene todas las áreas configuradas en AREAS_DESTINO_SALIDA.
   const esValeDeProtocolos = protocolosCargadosEnVale.length > 0;
   const listaDestinos = esValeDeProtocolos
     ? CORRALES_PROTOCOLOS
@@ -623,9 +632,6 @@ function renderCarritoValeSalida() {
     )
     .join("");
 
-  // Bloque inferior del formulario:
-  // - Si es vale de protocolos: muestra indicador fijo no editable de los protocolos + input obligatorio de Vacas + input de Médico.
-  // - Si es salida normal de productos: muestra Vacas (opcional), Médico (opcional) y Detalle libre.
   const bloqueCamposDetalle = esValeDeProtocolos
     ? `
       <div>
@@ -954,6 +960,7 @@ function renderVistaEscaner(container) {
   if (chkPistoleo) {
     chkPistoleo.addEventListener("change", (e) => {
       modoPistoleoDirecto = e.target.checked;
+      window.__pistoleoDirectoActivo = modoPistoleoDirecto;
       const badge = document.getElementById("badge-pistoleo-estado");
       const label = chkPistoleo.closest("label");
       if (modoPistoleoDirecto) {
@@ -1017,9 +1024,10 @@ function renderVistaEscaner(container) {
         return;
       }
 
+      const valInternoNormalizado = normalizarCodigoInternoEscaneado(val);
       const sugerenciasBox = document.getElementById("search-suggestions");
       const coincidencias = await buscarProductosPorNombre(
-        val,
+        valInternoNormalizado,
         state.activeAreaFilter,
       );
 
@@ -1114,12 +1122,15 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     await cambiarVista("escaner");
   }
 
+  const codigoBusqueda = normalizarCodigoInternoEscaneado(codigo);
+
   const inputCantActual = document.getElementById("mov-cantidad");
   if (
     !modoPistoleoDirecto &&
     inputCantActual &&
     state.selectedProduct &&
-    state.selectedProduct.codigo_barras === codigo
+    String(state.selectedProduct.codigo_barras || "").toUpperCase() ===
+      codigoBusqueda
   ) {
     const valActual = Number(inputCantActual.value || 0);
     inputCantActual.value = valActual + 1;
@@ -1139,25 +1150,33 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
   }
 
   const panel = document.getElementById("scan-result-panel");
-  panel.innerHTML = `<div class="bg-white p-6 rounded-2xl shadow-sm text-center text-slate-500">Consultando código <b>${codigo}</b>...</div>`;
+  panel.innerHTML = `<div class="bg-white p-6 rounded-2xl shadow-sm text-center text-slate-500">Consultando código <b>${codigoBusqueda}</b>...</div>`;
 
   try {
-    const producto = await buscarProductoPorCodigo(
-      codigo,
+    let producto = await buscarProductoPorCodigo(
+      codigoBusqueda,
       state.activeRanchId,
       state.activeAreaFilter,
     );
 
+    if (!producto && state.activeAreaFilter !== "TODAS") {
+      producto = await buscarProductoPorCodigo(
+        codigoBusqueda,
+        state.activeRanchId,
+        "TODAS",
+      );
+    }
+
     if (!producto) {
       panel.innerHTML = `
         <div class="bg-amber-50 border border-amber-200 p-4 rounded-2xl mb-4 text-sm text-amber-800">
-          El código <b>${codigo}</b> no está registrado en el catálogo. Completa los datos para darlo de alta:
+          El código <b>${codigoBusqueda}</b> no está registrado en el catálogo. Completa los datos para darlo de alta:
         </div>
         <div id="inline-alta-container"></div>
       `;
       renderFormularioAltaOEntrada(
         document.getElementById("inline-alta-container"),
-        codigo,
+        codigoBusqueda,
       );
       panel.scrollIntoView({ behavior: "smooth", block: "start" });
       setTimeout(() => {
@@ -1167,11 +1186,15 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       return;
     }
 
-    if (
-      modoPistoleoDirecto &&
-      source !== "MANUAL" &&
-      producto.lotes.length > 0
-    ) {
+    if (modoPistoleoDirecto && source !== "MANUAL") {
+      if (!producto.lotes || producto.lotes.length === 0) {
+        mostrarToast(
+          `⚠️ ${producto.nombre} (${producto.codigo_barras}) no tiene lotes disponibles en ${RANCH_NAMES[state.activeRanchId]}.`,
+          "warning",
+        );
+        return;
+      }
+
       const primerLote = producto.lotes[0];
       const agregado = agregarItemAlCarritoInterno(producto, primerLote, 1);
       if (agregado) {
@@ -1195,6 +1218,7 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       return;
     }
 
+    state.selectedProduct = producto;
     const stockBajo = producto.stock_total <= producto.stock_minimo;
     const whatsappUrl = generarUrlWhatsappReorden(
       producto,
@@ -3165,7 +3189,6 @@ async function renderVistaProtocolosAplicados(container) {
   try {
     const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
 
-    // Incluye salidas con "Protocolos:" y salidas múltiples hacia corrales de protocolo (como vales anteriores)
     const movsProtocolos = (movs || []).filter((m) => {
       if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
         return false;
@@ -3180,7 +3203,6 @@ async function renderVistaProtocolosAplicados(container) {
       );
     });
 
-    // Agrupar por folio [VALE-XXXX] para mostrar cada aplicación de protocolo en una sola tarjeta
     const gruposMap = new Map();
 
     for (const m of movsProtocolos) {
@@ -3205,7 +3227,6 @@ async function renderVistaProtocolosAplicados(container) {
         } else if (seg.startsWith("Protocolos:")) {
           protocolosTxt = seg.replace("Protocolos:", "").trim();
         } else if (!medico) {
-          // Compatibilidad con registros anteriores como "MED ROBERTO"
           medico = seg;
         }
       }
@@ -3955,14 +3976,13 @@ function imprimirEtiquetaProtocoloById(idProtocolo) {
   const codigo = (
     prot.codigo_protocolo || `PROT-${String(prot.id_protocolo).padStart(3, "0")}`
   ).toUpperCase();
-  const resumen = (prot.protocolos_farmacia_detalle || [])
-    .map(
-      (d) =>
-        `${d.cantidad_por_dosis}x ${obtenerNombreProductoProtocolo(d.codigo_barras)}`,
-    )
-    .join(" | ");
+  const totalInsumos = (prot.protocolos_farmacia_detalle || []).length;
+  const resumen =
+    totalInsumos > 0
+      ? `${totalInsumos} insumo${totalInsumos === 1 ? "" : "s"} • Protocolo Veterinario`
+      : "Protocolo Veterinario";
 
-  imprimirEtiquetaCodigo(codigo, `PROTOCOLO: ${prot.nombre_protocolo}`, resumen);
+  imprimirEtiquetaCodigo(codigo, `PROT: ${prot.nombre_protocolo}`, resumen);
 }
 
 // Exponer funciones al ámbito global (necesario por type="module")

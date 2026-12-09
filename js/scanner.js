@@ -22,13 +22,17 @@ export class DualScanner {
 
   handleKeyDown(e) {
     const tag = e.target.tagName.toLowerCase();
-    // Permitir pistolear de nuevo si estamos en el campo de cantidad para sumar +1
+    // Permitir pistolear de nuevo si estamos en cantidad o si el pistoleo directo está activo
     const esInputCantidad = e.target.id === "mov-cantidad";
+    const esInputBusqueda = e.target.id === "input-buscar-nombre";
+
     if (
       (tag === "input" || tag === "textarea" || tag === "select") &&
-      !esInputCantidad
-    )
+      !esInputCantidad &&
+      !(esInputBusqueda && window.__pistoleoDirectoActivo)
+    ) {
       return;
+    }
 
     const now = Date.now();
     if (now - this.lastKeyTime > 80) {
@@ -42,9 +46,11 @@ export class DualScanner {
         const code = this.usbBuffer.trim();
         this.usbBuffer = "";
         this.triggerSuccess(code, "USB");
+      } else {
+        this.usbBuffer = "";
       }
     } else if (e.key.length === 1) {
-      if (esInputCantidad && this.usbBuffer.length > 0) {
+      if ((esInputCantidad || esInputBusqueda) && this.usbBuffer.length > 0) {
         e.preventDefault();
       }
       this.usbBuffer += e.key;
@@ -99,13 +105,15 @@ export class DualScanner {
 
   handleCameraDetection(code) {
     const now = Date.now();
-    if (code === this.lastScannedCode && now - this.lastScanTime < 2200) {
+    const limpio = String(code || "").trim();
+    if (!limpio) return;
+    if (limpio === this.lastScannedCode && now - this.lastScanTime < 2200) {
       return;
     }
 
-    this.lastScannedCode = code;
+    this.lastScannedCode = limpio;
     this.lastScanTime = now;
-    this.triggerSuccess(code.trim(), "CAMARA");
+    this.triggerSuccess(limpio, "CAMARA");
   }
 
   triggerSuccess(code, source) {
