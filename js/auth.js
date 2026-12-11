@@ -1,8 +1,10 @@
 // js/auth.js
-import { supabase, SESSION_KEY, RANCH_NAMES, state } from "./config.js?v=13";
+import { supabase, SESSION_KEY, RANCH_NAMES, state } from "./config.js?v=14";
 
 const ROLES_PERMITIDOS_ALMACEN = [
   "ADMIN",
+  "ENTRADAS",
+  "RECEPCION",
   "FARMACIA",
   "ALMACEN",
   "DIESEL",
@@ -12,10 +14,18 @@ const ROLES_PERMITIDOS_ALMACEN = [
   "MANTENIMIENTO",
 ];
 
+export function esRolSoloEntradas(rol) {
+  const r = String(rol || "")
+    .trim()
+    .toUpperCase();
+  return r === "ENTRADAS" || r === "RECEPCION";
+}
+
 export function obtenerAreaPorRol(rol) {
   const r = String(rol || "")
     .trim()
     .toUpperCase();
+  if (r === "ENTRADAS" || r === "RECEPCION") return "TODAS";
   if (r === "FARMACIA") return "FARMACIA";
   if (r === "TECNICO_MNT" || r === "SOLICITANTE_MNT" || r === "MANTENIMIENTO") {
     return "MANTENIMIENTO";
@@ -72,7 +82,7 @@ export async function iniciarSesionConPin(idRancho, pin) {
   }
 
   const candidatos = data.filter((u) =>
-    ROLES_PERMITIDOS_ALMACEN.includes(u.rol),
+    ROLES_PERMITIDOS_ALMACEN.includes(String(u.rol || "").toUpperCase()),
   );
 
   if (candidatos.length === 0) {

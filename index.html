@@ -102,48 +102,76 @@
           </div>
 
           <nav class="mt-6 space-y-1">
+            <!-- Vistas exclusivas rol ENTRADAS -->
+            <button
+              data-view="entradas-lector"
+              class="nav-btn entradas-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📥</span> Lector / Entradas
+            </button>
+            <button
+              data-view="entradas-faltantes"
+              class="nav-btn entradas-only hidden w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span class="flex items-center gap-3"
+                ><span>🚨</span> Faltantes por Surtir</span
+              >
+              <span
+                id="badge-faltantes-entradas-pc"
+                class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full"
+                >0</span
+              >
+            </button>
+            <button
+              data-view="mis-entradas"
+              class="nav-btn entradas-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+            >
+              <span>📋</span> Mis Entradas
+            </button>
+
+            <!-- Vistas generales / admin -->
             <button
               data-view="escaner"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>📷</span> Escáner / Movimientos
             </button>
 
             <button
               data-view="historial-protocolos"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>📋</span> Protocolos Aplicados
             </button>
 
             <button
               data-view="historial-vacunas"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>🐄</span> Vacunas Aplicadas
             </button>
 
             <button
               data-view="existencias"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>📦</span> Existencias y Lotes
             </button>
             <button
               data-view="catalogo"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>💊</span> Alta / Carga Masiva
             </button>
             <button
               data-view="kardex"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>📜</span> Kardex / Historial
             </button>
             <button
               data-view="alertas"
-              class="nav-btn w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span class="flex items-center gap-3"
                 ><span>🚨</span> Alertas y Reorden</span
@@ -156,13 +184,13 @@
             </button>
             <button
               data-view="sincronizacion"
-              class="nav-btn w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
+              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
             >
               <span>🔄</span> Exportar / Sincronizar
             </button>
             <button
               data-view="global"
-              class="nav-btn admin-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-amber-300 font-medium"
+              class="nav-btn admin-only entradas-hide hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-amber-300 font-medium"
             >
               <span>🏢</span> Global y Reportes
             </button>
@@ -237,59 +265,85 @@
       <nav
         class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-1.5 z-20 overflow-x-auto"
       >
+        <!-- Móvil rol ENTRADAS -->
+        <button
+          data-view="entradas-lector"
+          class="nav-btn entradas-only hidden flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📥</span> Entradas
+        </button>
+        <button
+          data-view="entradas-faltantes"
+          class="nav-btn entradas-only hidden relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">🚨</span> Faltantes
+          <span
+            id="badge-faltantes-entradas-mob"
+            class="hidden absolute top-0.5 right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full"
+            >0</span
+          >
+        </button>
+        <button
+          data-view="mis-entradas"
+          class="nav-btn entradas-only hidden flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+        >
+          <span class="text-lg">📋</span> Mis Reg.
+        </button>
+
+        <!-- Móvil general / admin -->
         <button
           data-view="escaner"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">📷</span> Escanear
         </button>
         <button
           type="button"
           onclick="abrirModalProtocolos()"
-          class="flex flex-col items-center py-1 px-2 text-indigo-600 font-semibold text-[11px]"
+          class="entradas-hide flex flex-col items-center py-1 px-2 text-indigo-600 font-semibold text-[11px]"
         >
           <span class="text-lg">💉</span> Protocolos
         </button>
         <button
           type="button"
           onclick="abrirModalVacunas()"
-          class="flex flex-col items-center py-1 px-2 text-teal-600 font-semibold text-[11px]"
+          class="entradas-hide flex flex-col items-center py-1 px-2 text-teal-600 font-semibold text-[11px]"
         >
           <span class="text-lg">🐄</span> Vacunas
         </button>
         <button
           data-view="historial-protocolos"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">📋</span> Salidas Prot.
         </button>
         <button
           data-view="historial-vacunas"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">🗂️</span> Salidas Vac.
         </button>
         <button
           data-view="existencias"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">📦</span> Stock
         </button>
         <button
           data-view="catalogo"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">💊</span> Alta
         </button>
         <button
           data-view="kardex"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">📜</span> Kardex
         </button>
         <button
           data-view="alertas"
-          class="nav-btn relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">🚨</span> Alertas
           <span
@@ -300,13 +354,13 @@
         </button>
         <button
           data-view="sincronizacion"
-          class="nav-btn flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
+          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
         >
           <span class="text-lg">🔄</span> Sync
         </button>
         <button
           data-view="global"
-          class="nav-btn admin-only hidden flex flex-col items-center py-1 px-2 text-amber-600 text-[11px] font-semibold"
+          class="nav-btn admin-only entradas-hide hidden flex flex-col items-center py-1 px-2 text-amber-600 text-[11px] font-semibold"
         >
           <span class="text-lg">🏢</span> Global
         </button>
@@ -321,7 +375,6 @@
       <div
         class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
       >
-        <!-- Encabezado -->
         <div
           class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between"
         >
@@ -349,7 +402,6 @@
           </button>
         </div>
 
-        <!-- Pestañas -->
         <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50 flex gap-2">
           <button
             type="button"
@@ -369,9 +421,7 @@
           </button>
         </div>
 
-        <!-- Cuerpo -->
         <div class="p-5 overflow-y-auto flex-1 space-y-4">
-          <!-- VISTA 1: LISTADO Y CARGA AL VALE -->
           <div id="vista-protocolos-lista" class="space-y-4">
             <div
               class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200"
@@ -425,7 +475,6 @@
               </div>
             </div>
 
-            <!-- Barra resumen de protocolos acumulados en el vale actual -->
             <div
               id="barra-resumen-vale-modal"
               class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
@@ -449,7 +498,6 @@
             ></div>
           </div>
 
-          <!-- VISTA 2: CREAR / EDITAR PROTOCOLO -->
           <div id="vista-protocolos-form" class="hidden space-y-4">
             <input type="hidden" id="prot-edit-id" value="" />
 
@@ -501,7 +549,6 @@
               />
             </div>
 
-            <!-- Agregar insumos al protocolo -->
             <div
               class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
             >
@@ -607,7 +654,6 @@
       <div
         class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
       >
-        <!-- Encabezado -->
         <div
           class="px-5 py-4 bg-teal-950 text-white flex items-center justify-between"
         >
@@ -635,7 +681,6 @@
           </button>
         </div>
 
-        <!-- Pestañas -->
         <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50 flex gap-2">
           <button
             type="button"
@@ -655,9 +700,7 @@
           </button>
         </div>
 
-        <!-- Cuerpo -->
         <div class="p-5 overflow-y-auto flex-1 space-y-4">
-          <!-- VISTA 1: APLICAR KIT DE VACUNAS -->
           <div id="vista-vacunas-lista" class="space-y-4">
             <div
               class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-teal-50/80 p-3.5 rounded-xl border border-teal-200"
@@ -714,19 +757,19 @@
               </div>
             </div>
 
-            <!-- Tarjetas de Kits de Vacunación -->
             <div
               id="contenedor-lista-vacunas"
               class="grid grid-cols-1 gap-3"
             ></div>
 
-            <!-- Bloque de Consumibles Variables (Agujas y Jeringas) -->
             <div
               class="p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3"
             >
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h4 class="text-xs font-extrabold text-amber-950 uppercase tracking-wide">
+                  <h4
+                    class="text-xs font-extrabold text-amber-950 uppercase tracking-wide"
+                  >
                     💉 Consumibles Variables del Médico (Agujas y Jeringas)
                   </h4>
                   <p class="text-[11px] text-amber-800">
@@ -772,7 +815,6 @@
               ></div>
             </div>
 
-            <!-- Barra resumen en modal de vacunas -->
             <div
               id="barra-resumen-vacunas-modal"
               class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
@@ -791,7 +833,6 @@
             </div>
           </div>
 
-          <!-- VISTA 2: CREAR / EDITAR KIT DE VACUNACIÓN -->
           <div id="vista-vacunas-form" class="hidden space-y-4">
             <input type="hidden" id="vac-edit-id" value="" />
 
@@ -842,7 +883,6 @@
               />
             </div>
 
-            <!-- Insumos fijos por vaca -->
             <div
               class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
             >
@@ -940,7 +980,7 @@
       </div>
     </div>
 
-    <script type="module" src="./js/app.js?v=24"></script>
+    <script type="module" src="./js/app.js?v=26"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js");

@@ -82,6 +82,7 @@ export const UNIDADES_MEDIDA = [
 export const state = {
   currentUser: null,
   activeRanchId: "EDEN",
+  activeAreaFilter: "TODAS",
   isOnline: navigator.onLine,
   offlineQueue: [],
   dbProducts: [],
@@ -91,8 +92,10 @@ export const state = {
   selectedCategoryFilter: "TODAS",
   activeView: "escaner",
 };
+
 export const AREA_NAMES = {
-  TODAS: "Todo (Farmacia + Almacén)",
+  TODAS: "Todo (Farmacia + Almacén + Mantenimiento)",
   FARMACIA: "💊 Farmacia Veterinaria",
   ALMACEN: "📦 Almacén General",
+  MANTENIMIENTO: "🛠️ Mantenimiento",
 };
