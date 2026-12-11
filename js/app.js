@@ -52,11 +52,27 @@ let protocolosCargadosEnVale = [];
 let vacasProtocoloSeleccionadas = "";
 let ultimoMedicoCapturado = "";
 
+// Variables para Kits de Vacunación y Secado (separados de protocolos)
+let LISTA_VACUNAS_CACHE = [];
+let INSUMOS_VACUNA_TEMP = [];
+let CONSUMIBLES_VACUNA_SELECCIONADOS = [];
+const CORRALES_VACUNAS = ["SECADO", "CRIANZA", "PARIDAS", "FRESCAS", "HOSPITAL"];
+let destinoVacunaSeleccionado = "SECADO";
+let cantidadVacasJornada = 1;
+let vacunasCargadasEnVale = [];
+
 function normalizarCodigoProtocolo(raw) {
   return String(raw || "")
     .trim()
     .toUpperCase()
     .replace(/^PROT[\s'\/_?¿-]+/, "PROT-");
+}
+
+function normalizarCodigoVacuna(raw) {
+  return String(raw || "")
+    .trim()
+    .toUpperCase()
+    .replace(/^VAC[\s'\/_?¿-]+/, "VAC-");
 }
 
 function normalizarCodigoInternoEscaneado(raw) {
@@ -275,6 +291,7 @@ async function cambiarVista(vista) {
   if (vista === "escaner") renderVistaEscaner(container);
   if (vista === "historial-protocolos")
     renderVistaProtocolosAplicados(container);
+  if (vista === "historial-vacunas") renderVistaVacunasAplicadas(container);
   if (vista === "existencias") renderVistaExistencias(container);
   if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");
   if (vista === "kardex") renderVistaKardex(container);
@@ -583,32 +600,44 @@ function renderCarritoValeSalida() {
 
   if (!valeSalidaItems.length) {
     protocolosCargadosEnVale = [];
+    vacunasCargadasEnVale = [];
     vacasProtocoloSeleccionadas = "";
     const inpModalVacas = document.getElementById("protocolo-vacas-input");
     if (inpModalVacas) inpModalVacas.value = "";
 
     box.innerHTML = `
       <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
-        🛒 <b>Vale de salida vacío:</b> Escanea un producto o protocolo (<code>PROT-XXX</code>) arriba, o presiona <b>💉 Protocolos</b> para cargar un kit completo.
+        🛒 <b>Vale de salida vacío:</b> Escanea un producto, protocolo (<code>PROT-XXX</code>) o kit de vacunas (<code>VAC-XXX</code>), o usa los botones <b>💉 Protocolos</b> / <b>🐄 Vacunación</b>.
       </div>`;
     return;
   }
 
-  const esValeDeProtocolos = protocolosCargadosEnVale.length > 0;
-  const listaDestinos = esValeDeProtocolos
-    ? CORRALES_PROTOCOLOS
-    : AREAS_DESTINO_SALIDA;
+  const esValeDeVacunas = vacunasCargadasEnVale.length > 0;
+  const esValeDeProtocolos =
+    !esValeDeVacunas && protocolosCargadosEnVale.length > 0;
+
+  const listaDestinos = esValeDeVacunas
+    ? CORRALES_VACUNAS
+    : esValeDeProtocolos
+      ? CORRALES_PROTOCOLOS
+      : AREAS_DESTINO_SALIDA;
+
+  const destinoActivo = esValeDeVacunas
+    ? destinoVacunaSeleccionado
+    : destinoProtocoloSeleccionado;
 
   const opcionesDestino = listaDestinos
     .map(
       (a) =>
-        `<option value="${a}" ${esValeDeProtocolos && a === destinoProtocoloSeleccionado ? "selected" : ""}>${a}</option>`,
+        `<option value="${a}" ${(esValeDeVacunas || esValeDeProtocolos) && a === destinoActivo ? "selected" : ""}>${a}</option>`,
     )
     .join("");
 
-  const badgeProtocolos = esValeDeProtocolos
-    ? `<span class="text-xs bg-indigo-100 text-indigo-900 px-2.5 py-0.5 rounded-full font-bold ml-2">💉 ${protocolosCargadosEnVale.join(" + ")}</span>`
-    : "";
+  const badgeProtocolos = esValeDeVacunas
+    ? `<span class="text-xs bg-teal-100 text-teal-950 px-2.5 py-0.5 rounded-full font-bold ml-2">🐄 ${vacunasCargadasEnVale.join(" + ")}</span>`
+    : esValeDeProtocolos
+      ? `<span class="text-xs bg-indigo-100 text-indigo-900 px-2.5 py-0.5 rounded-full font-bold ml-2">💉 ${protocolosCargadosEnVale.join(" + ")}</span>`
+      : "";
 
   const filas = valeSalidaItems
     .map(
@@ -632,8 +661,41 @@ function renderCarritoValeSalida() {
     )
     .join("");
 
-  const bloqueCamposDetalle = esValeDeProtocolos
+  const bloqueCamposDetalle = esValeDeVacunas
     ? `
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 mb-1">
+          🐄 Jornada de Vacunación en este vale (Indicador fijo)
+        </label>
+        <div class="w-full rounded-xl border border-teal-200 bg-teal-50/90 px-3 py-2 text-xs font-bold text-teal-950 select-none flex items-center justify-between">
+          <span>Vacunación: ${vacunasCargadasEnVale.join(", ")}</span>
+          <span class="text-[10px] uppercase tracking-wider text-teal-700 bg-white px-2 py-0.5 rounded border border-teal-200">Kit Vacunas</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-bold text-teal-900 mb-1">
+            🐄 Total Vacas / Lote Atendido *
+          </label>
+          <input id="vale-vacas" type="text" required
+            placeholder="Ej. 20 vacas"
+            value="${vacasProtocoloSeleccionadas || `${cantidadVacasJornada} vacas`}"
+            class="w-full rounded-xl border border-teal-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-bold text-slate-700 mb-1">
+            🩺 Nombre del Médico *
+          </label>
+          <input id="vale-medico" type="text" required
+            placeholder="Ej. MED ROBERTO"
+            value="${ultimoMedicoCapturado}"
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+        </div>
+      </div>
+    `
+    : esValeDeProtocolos
+      ? `
       <div>
         <label class="block text-xs font-semibold text-slate-500 mb-1">
           💉 Protocolo(s) en este vale (Indicador fijo)
@@ -665,7 +727,7 @@ function renderCarritoValeSalida() {
         </div>
       </div>
     `
-    : `
+      : `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">
@@ -703,11 +765,15 @@ function renderCarritoValeSalida() {
         </div>
         <div class="flex items-center gap-2">
           ${
-            esValeDeProtocolos
-              ? `<button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
-                  + Agregar otro protocolo
+            esValeDeVacunas
+              ? `<button type="button" onclick="abrirModalVacunas()" class="text-xs bg-teal-700 hover:bg-teal-800 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+                  + Ajustar Vacunas / Agujas
                 </button>`
-              : ""
+              : esValeDeProtocolos
+                ? `<button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+                    + Agregar otro protocolo
+                  </button>`
+                : ""
           }
           <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg font-semibold">
             Vaciar lista
@@ -732,7 +798,7 @@ function renderCarritoValeSalida() {
               </div>
               <div>
                 <label class="block text-xs font-semibold text-slate-600 mb-1">
-                  ${esValeDeProtocolos ? "Corral Destino (Protocolos)" : "Área Destino"}
+                  ${esValeDeVacunas ? "Corral Destino (Vacunación)" : esValeDeProtocolos ? "Corral Destino (Protocolos)" : "Área Destino"}
                 </label>
                 <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
                   ${opcionesDestino}
@@ -752,7 +818,14 @@ function renderCarritoValeSalida() {
     </div>
   `;
 
-  if (esValeDeProtocolos) {
+  if (esValeDeVacunas) {
+    const selDest = document.getElementById("vale-destino-area");
+    if (selDest) {
+      selDest.addEventListener("change", (e) => {
+        destinoVacunaSeleccionado = e.target.value;
+      });
+    }
+  } else if (esValeDeProtocolos) {
     const selDest = document.getElementById("vale-destino-area");
     if (selDest) {
       selDest.addEventListener("change", (e) => {
@@ -802,6 +875,7 @@ function renderCarritoValeSalida() {
       valeSalidaItems.splice(Number(btn.dataset.valeDel), 1);
       if (!valeSalidaItems.length) {
         protocolosCargadosEnVale = [];
+        vacunasCargadasEnVale = [];
         vacasProtocoloSeleccionadas = "";
       }
       renderCarritoValeSalida();
@@ -811,6 +885,7 @@ function renderCarritoValeSalida() {
   document.getElementById("btn-vaciar-vale").addEventListener("click", () => {
     valeSalidaItems.length = 0;
     protocolosCargadosEnVale = [];
+    vacunasCargadasEnVale = [];
     vacasProtocoloSeleccionadas = "";
     renderCarritoValeSalida();
   });
@@ -842,9 +917,11 @@ function renderCarritoValeSalida() {
       const partesDetalle = [
         vacasTxt ? `Vacas: ${vacasTxt}` : "",
         medicoTxt ? `Médico: ${medicoTxt}` : "",
-        esValeDeProtocolos
-          ? `Protocolos: ${protocolosCargadosEnVale.join(", ")}`
-          : detalleLibre,
+        esValeDeVacunas
+          ? `Vacunación: ${vacunasCargadasEnVale.join(", ")}`
+          : esValeDeProtocolos
+            ? `Protocolos: ${protocolosCargadosEnVale.join(", ")}`
+            : detalleLibre,
       ].filter(Boolean);
 
       const motivoFinal = partesDetalle.length
@@ -862,6 +939,7 @@ function renderCarritoValeSalida() {
 
         valeSalidaItems.length = 0;
         protocolosCargadosEnVale = [];
+        vacunasCargadasEnVale = [];
         vacasProtocoloSeleccionadas = "";
         renderCarritoValeSalida();
 
@@ -898,17 +976,20 @@ function renderVistaEscaner(container) {
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div class="lg:col-span-5 space-y-4">
           <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-            <div class="flex items-center justify-between mb-3 gap-2">
+            <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
               <div>
                 <h2 class="font-bold text-slate-800">Lector de Código</h2>
                 <span class="text-[11px] text-emerald-700 font-semibold">${areaNombre}</span>
               </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg font-semibold">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer">
                   💉 Protocolos
                 </button>
-                <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-3 py-1.5 rounded-lg font-medium">
-                  Activar Cámara
+                <button type="button" onclick="abrirModalVacunas()" class="text-xs bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer">
+                  🐄 Vacunación
+                </button>
+                <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-medium">
+                  Cámara
                 </button>
               </div>
             </div>
@@ -933,7 +1014,7 @@ function renderVistaEscaner(container) {
             </div>
 
             <form id="form-buscar-nombre" class="mt-4 flex gap-2">
-              <input id="input-buscar-nombre" type="text" placeholder="Buscar producto, nombre o código PROT-..." 
+              <input id="input-buscar-nombre" type="text" placeholder="Buscar producto, PROT-... o VAC-..." 
                 class="flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none" />
               <button type="submit" class="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-medium">
                 Buscar
@@ -988,12 +1069,12 @@ function renderVistaEscaner(container) {
   btnCam.addEventListener("click", async () => {
     if (scanner.isCameraRunning) {
       await scanner.stopCamera();
-      btnCam.textContent = "Activar Cámara";
+      btnCam.textContent = "Cámara";
       btnCam.classList.replace("bg-red-600", "bg-emerald-600");
     } else {
       try {
         await scanner.startCamera("reader");
-        btnCam.textContent = "Detener Cámara";
+        btnCam.textContent = "Detener";
         btnCam.classList.replace("bg-emerald-600", "bg-red-600");
       } catch (err) {
         mostrarToast(err.message, "error");
@@ -1021,6 +1102,13 @@ function renderVistaEscaner(container) {
             "warning",
           );
         }
+        return;
+      }
+
+      const valVacunaNorm = normalizarCodigoVacuna(val);
+      if (valVacunaNorm.startsWith("VAC-")) {
+        document.getElementById("input-buscar-nombre").value = "";
+        await abrirModalVacunas(valVacunaNorm);
         return;
       }
 
@@ -1129,6 +1217,15 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     return;
   }
 
+  const codigoVacuna = normalizarCodigoVacuna(codigo);
+  if (codigoVacuna.startsWith("VAC-")) {
+    if (state.activeView !== "escaner") {
+      await cambiarVista("escaner");
+    }
+    await abrirModalVacunas(codigoVacuna);
+    return;
+  }
+
   if (state.activeView !== "escaner") {
     await cambiarVista("escaner");
   }
@@ -1155,7 +1252,7 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     await scanner.stopCamera();
     const btnCam = document.getElementById("btn-toggle-cam");
     if (btnCam) {
-      btnCam.textContent = "Activar Cámara";
+      btnCam.textContent = "Cámara";
       btnCam.classList.replace("bg-red-600", "bg-emerald-600");
     }
   }
@@ -2583,7 +2680,8 @@ async function renderVistaAlertas(container) {
     `*Fecha:* ${new Date().toLocaleDateString("es-MX")}`,
     `---------------------------`,
     ...bajoStock.map((p) => {
-      const maxTxt = Number(p.stock_maximo || 0) > 0 ? ` / Máx: ${p.stock_maximo}` : "";
+      const maxTxt =
+        Number(p.stock_maximo || 0) > 0 ? ` / Máx: ${p.stock_maximo}` : "";
       const pedirTxt =
         Number(p.cantidad_pedir || 0) > 0
           ? ` → *PEDIR: ${p.cantidad_pedir} ${p.unidad_medida}*`
@@ -2719,7 +2817,7 @@ async function renderVistaSincronizacion(container) {
       <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 class="font-bold text-lg text-slate-800">Exportar Reporte Excel — ${ranchoNombre}</h2>
-          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Hospital</b>, <b>Paridas</b>, <b>Frescas</b> y <b>Crianza</b>) junto con el corte actual de existencias.</p>
+          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Secado</b>, <b>Hospital</b>, <b>Paridas</b>, <b>Frescas</b> y <b>Crianza</b>) junto con el corte actual de existencias.</p>
         </div>
         <button id="btn-exportar-csv"
           class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-3 rounded-xl text-sm">
@@ -2792,7 +2890,7 @@ async function renderVistaSincronizacion(container) {
         "Lote",
         "Caducidad",
         "Cantidad",
-        "Destino / Vacas / Médico / Protocolo",
+        "Destino / Vacas / Médico / Protocolo o Vacuna",
         "Usuario",
       ];
 
@@ -2805,11 +2903,11 @@ async function renderVistaSincronizacion(container) {
           return destLimpio.startsWith(corral);
         });
 
-      const hojasCorrales = CORRALES_PROTOCOLOS.map((corral) => {
+      const hojasCorrales = CORRALES_VACUNAS.map((corral) => {
         const filasCorral = filtrarPorCorral(corral);
         return {
           nombreHoja: `Hoja_${corral}`,
-          titulo: `HOJA DE SALIDAS Y PROTOCOLOS - ${corral} (${ranchoNombre.toUpperCase()})`,
+          titulo: `HOJA DE SALIDAS Y TRATAMIENTOS - ${corral} (${ranchoNombre.toUpperCase()})`,
           subtitulo: `Usuario: ${state.currentUser.nombre} • Registros en ${corral}: ${filasCorral.length}`,
           encabezados: encabezadosMovs,
           filas: filasCorral.length
@@ -3265,6 +3363,7 @@ async function renderVistaProtocolosAplicados(container) {
         return false;
       }
       const dest = String(m.motivo_destino || "");
+      if (dest.includes("Vacunación:")) return false;
       if (dest.includes("Protocolos:")) return true;
 
       const sinFolio = dest.replace(/^\[[^\]]+\]\s*/, "").toUpperCase();
@@ -3445,6 +3544,215 @@ async function renderVistaProtocolosAplicados(container) {
 }
 
 // ============================================================================
+// VISTA: VACUNAS APLICADAS (SALIDAS REGISTRADAS DE KITS DE VACUNACIÓN)
+// ============================================================================
+async function renderVistaVacunasAplicadas(container) {
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <h2 class="font-bold text-lg text-slate-800">🐄 Vacunas Aplicadas (Jornadas) — ${ranchoNombre}</h2>
+          <p class="text-xs text-slate-500">Historial agrupado por vale de los kits de vacunación/secado, vacas vacunadas, médico y consumibles entregados.</p>
+        </div>
+
+        <div class="flex flex-wrap gap-2">
+          <select id="filtro-salida-vac-corral" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+            <option value="TODOS">Todos los corrales</option>
+            <option value="SECADO">🥛 SECADO</option>
+            <option value="CRIANZA">🐮 CRIANZA</option>
+            <option value="PARIDAS">🐄 PARIDAS</option>
+            <option value="FRESCAS">🥛 FRESCAS</option>
+            <option value="HOSPITAL">🏥 HOSPITAL</option>
+          </select>
+
+          <input
+            type="text"
+            id="filtro-salida-vac-txt"
+            placeholder="Buscar médico, kit, vacas, folio o vacuna..."
+            class="w-full sm:w-64 rounded-xl border border-slate-300 px-3 py-2 text-xs focus:border-teal-600 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div id="contenedor-salidas-vacunas" class="space-y-3">
+        <div class="bg-white p-8 rounded-2xl text-center text-sm text-slate-500">Cargando jornadas de vacunación...</div>
+      </div>
+    </div>
+  `;
+
+  try {
+    const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
+
+    const movsVacunas = (movs || []).filter((m) => {
+      if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
+        return false;
+      }
+      const dest = String(m.motivo_destino || "");
+      return dest.includes("Vacunación:");
+    });
+
+    const gruposMap = new Map();
+
+    for (const m of movsVacunas) {
+      const rawMotivo = String(m.motivo_destino || "");
+      const matchFolio = rawMotivo.match(/^\[(VALE-[^\]]+)\]\s*(.*)$/);
+      const folio = matchFolio ? matchFolio[1] : `MOV-${m.id_movimiento}`;
+      const resto = matchFolio ? matchFolio[2] : rawMotivo;
+
+      const [corralPart, detallePart = ""] = resto.split(" - ");
+      const corral = (corralPart || "SECADO").trim().toUpperCase();
+
+      let vacas = "";
+      let medico = "";
+      let kitTxt = "";
+
+      for (const seg of detallePart.split("|").map((s) => s.trim())) {
+        if (!seg) continue;
+        if (seg.startsWith("Vacas:")) {
+          vacas = seg.replace("Vacas:", "").trim();
+        } else if (seg.startsWith("Médico:")) {
+          medico = seg.replace("Médico:", "").trim();
+        } else if (seg.startsWith("Vacunación:")) {
+          kitTxt = seg.replace("Vacunación:", "").trim();
+        }
+      }
+
+      if (!gruposMap.has(folio)) {
+        gruposMap.set(folio, {
+          folio,
+          fecha: m.fecha_movimiento,
+          corral,
+          vacas,
+          medico,
+          kit: kitTxt || "Jornada de Vacunación",
+          usuario: m.id_usuario,
+          insumos: [],
+        });
+      }
+
+      const prod = m.productos_almacen || {};
+      const lote = m.inventario_lotes || {};
+      gruposMap.get(folio).insumos.push({
+        nombre: prod.nombre || m.codigo_barras,
+        codigo: m.codigo_barras,
+        cantidad: m.cantidad,
+        unidad: prod.unidad_medida || "",
+        lote: lote.numero_lote || "N/A",
+      });
+    }
+
+    const listaVales = Array.from(gruposMap.values());
+    const contenedor = document.getElementById("contenedor-salidas-vacunas");
+
+    const renderTarjetasVacunas = (items) => {
+      if (!items.length) {
+        contenedor.innerHTML = `
+          <div class="bg-white p-8 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
+            No hay jornadas de vacunación registradas aún con esos filtros.
+          </div>`;
+        return;
+      }
+
+      contenedor.innerHTML = items
+        .map((g) => {
+          const fechaFmt = new Date(g.fecha).toLocaleString("es-MX", {
+            day: "2-digit",
+            month: "2-digit",
+            year: "numeric",
+            hour: "2-digit",
+            minute: "2-digit",
+          });
+
+          const filasInsumos = g.insumos
+            .map(
+              (ins) => `
+              <div class="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-0 text-xs">
+                <div>
+                  <span class="font-semibold text-slate-800">${ins.nombre}</span>
+                  <span class="text-[11px] text-slate-400 font-mono ml-1">(Lote: ${ins.lote})</span>
+                </div>
+                <span class="font-mono font-bold text-slate-900">${ins.cantidad} ${ins.unidad}</span>
+              </div>`,
+            )
+            .join("");
+
+          return `
+            <div class="bg-white rounded-2xl border border-teal-200 p-4 shadow-sm space-y-3">
+              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="px-2.5 py-0.5 rounded bg-teal-700 text-white font-mono text-xs font-bold">
+                    🐄 ${g.kit}
+                  </span>
+                  <span class="bg-teal-50 text-teal-900 border border-teal-200 px-2.5 py-0.5 rounded-full text-xs font-bold">
+                    📍 ${g.corral}
+                  </span>
+                  ${
+                    g.vacas
+                      ? `<span class="px-2.5 py-0.5 rounded-full bg-slate-900 text-white text-xs font-bold">🐄 ${g.vacas}</span>`
+                      : ""
+                  }
+                  ${
+                    g.medico
+                      ? `<span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-950 text-xs font-bold">🩺 ${g.medico}</span>`
+                      : ""
+                  }
+                </div>
+                <div class="text-right text-xs text-slate-500">
+                  <span class="font-mono font-semibold text-slate-700">${g.folio}</span> • ${fechaFmt}
+                </div>
+              </div>
+
+              <div class="bg-slate-50 rounded-xl px-3.5 py-1.5 border border-slate-100">
+                ${filasInsumos}
+              </div>
+            </div>`;
+        })
+        .join("");
+    };
+
+    renderTarjetasVacunas(listaVales);
+
+    const filtrarSalidas = () => {
+      const corralSel = document.getElementById(
+        "filtro-salida-vac-corral",
+      ).value;
+      const q = document
+        .getElementById("filtro-salida-vac-txt")
+        .value.trim()
+        .toLowerCase();
+
+      const filtrados = listaVales.filter((g) => {
+        const matchCorral = corralSel === "TODOS" || g.corral === corralSel;
+        const matchTxt =
+          !q ||
+          g.folio.toLowerCase().includes(q) ||
+          g.kit.toLowerCase().includes(q) ||
+          g.vacas.toLowerCase().includes(q) ||
+          g.medico.toLowerCase().includes(q) ||
+          g.corral.toLowerCase().includes(q) ||
+          g.insumos.some((i) => i.nombre.toLowerCase().includes(q));
+        return matchCorral && matchTxt;
+      });
+
+      renderTarjetasVacunas(filtrados);
+    };
+
+    document
+      .getElementById("filtro-salida-vac-corral")
+      ?.addEventListener("change", filtrarSalidas);
+    document
+      .getElementById("filtro-salida-vac-txt")
+      ?.addEventListener("input", filtrarSalidas);
+  } catch (err) {
+    document.getElementById("contenedor-salidas-vacunas").innerHTML =
+      `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar jornadas de vacunación: ${err.message}</div>`;
+  }
+}
+
+// ============================================================================
 // MÓDULO DE PROTOCOLOS DE FARMACIA (KITS / JERINGAS PREPARADAS + ETIQUETA 80MM)
 // ============================================================================
 function obtenerAreaProtocoloActiva() {
@@ -3543,6 +3851,7 @@ function cambiarTabProtocolo(tab) {
 
 async function poblarDatalistProductosProtocolo() {
   const dl = document.getElementById("datalist-productos-protocolo");
+  const dlVac = document.getElementById("datalist-productos-vacunas");
   try {
     const lotes = await obtenerExistenciasRancho(
       state.activeRanchId,
@@ -3556,20 +3865,26 @@ async function poblarDatalistProductosProtocolo() {
         CATALOGO_PROTOCOLO_MAP.set(l.codigo_barras, {
           nombre: prod.nombre || l.codigo_barras,
           unidad: prod.unidad_medida || "",
+          stock: 0,
         });
+      }
+      if (l.codigo_barras && CATALOGO_PROTOCOLO_MAP.has(l.codigo_barras)) {
+        const reg = CATALOGO_PROTOCOLO_MAP.get(l.codigo_barras);
+        reg.stock += Number(l.existencia_actual || 0);
       }
     }
 
-    if (dl) {
-      dl.innerHTML = Array.from(CATALOGO_PROTOCOLO_MAP.entries())
-        .map(
-          ([cod, info]) =>
-            `<option value="${cod}">${info.nombre} (${info.unidad})</option>`,
-        )
-        .join("");
-    }
+    const optionsHtml = Array.from(CATALOGO_PROTOCOLO_MAP.entries())
+      .map(
+        ([cod, info]) =>
+          `<option value="${cod}">${info.nombre} (${info.unidad})</option>`,
+      )
+      .join("");
+
+    if (dl) dl.innerHTML = optionsHtml;
+    if (dlVac) dlVac.innerHTML = optionsHtml;
   } catch (err) {
-    console.warn("No se pudo cargar catálogo para protocolos:", err);
+    console.warn("No se pudo cargar catálogo para protocolos/vacunas:", err);
   }
 }
 
@@ -4056,6 +4371,642 @@ function imprimirEtiquetaProtocoloById(idProtocolo) {
   imprimirEtiquetaCodigo(codigo, `PROT: ${prot.nombre_protocolo}`, resumen);
 }
 
+// ============================================================================
+// MÓDULO DE KITS DE VACUNACIÓN Y SECADO (BIOLÓGICOS FIJOS + AGUJAS/JERINGAS)
+// ============================================================================
+function sincronizarDestinoVacunaEnVale(nuevoDestino) {
+  destinoVacunaSeleccionado = CORRALES_VACUNAS.includes(nuevoDestino)
+    ? nuevoDestino
+    : "SECADO";
+  const selectVale = document.getElementById("vale-destino-area");
+  if (selectVale && vacunasCargadasEnVale.length > 0) {
+    selectVale.value = destinoVacunaSeleccionado;
+  }
+  actualizarBarraResumenVacunasModal();
+}
+
+function sincronizarMedicoVacunaEnVale(valor) {
+  ultimoMedicoCapturado = String(valor || "").toUpperCase();
+  const inpVale = document.getElementById("vale-medico");
+  if (inpVale) {
+    inpVale.value = ultimoMedicoCapturado;
+  }
+}
+
+function actualizarCalculoVacunasEnVivo(val) {
+  const num = parseInt(val, 10);
+  cantidadVacasJornada = !isNaN(num) && num > 0 ? num : 1;
+  renderizarListaVacunas(LISTA_VACUNAS_CACHE);
+}
+
+function actualizarBarraResumenVacunasModal() {
+  const barra = document.getElementById("barra-resumen-vacunas-modal");
+  const texto = document.getElementById("texto-resumen-vacunas-modal");
+  if (!barra || !texto) return;
+
+  if (!valeSalidaItems.length) {
+    barra.classList.add("hidden");
+    return;
+  }
+
+  barra.classList.remove("hidden");
+  const resumenVacs = vacunasCargadasEnVale.length
+    ? ` (${vacunasCargadasEnVale.join(" + ")})`
+    : "";
+  texto.textContent = `🛒 Corral: ${destinoVacunaSeleccionado} • ${valeSalidaItems.length} producto(s) en vale${resumenVacs}`;
+}
+
+async function abrirModalVacunas(codigoPreseleccionado = null) {
+  const modal = document.getElementById("modal-vacunas");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+
+  const selectCorral = document.getElementById("vacuna-destino-corral");
+  if (selectCorral) {
+    selectCorral.value = destinoVacunaSeleccionado;
+  }
+
+  const inpVacas = document.getElementById("vacuna-cantidad-vacas");
+  if (inpVacas) {
+    inpVacas.value = cantidadVacasJornada;
+  }
+
+  const inpMed = document.getElementById("vacuna-medico-input");
+  if (inpMed) {
+    inpMed.value = ultimoMedicoCapturado;
+  }
+
+  cambiarTabVacuna("usar");
+  actualizarBarraResumenVacunasModal();
+  await poblarDatalistProductosProtocolo();
+  poblarSelectorConsumiblesVacuna();
+  renderizarConsumiblesVacunaSeleccionados();
+  await cargarKitsVacunas(codigoPreseleccionado);
+}
+
+function cerrarModalVacunas() {
+  const modal = document.getElementById("modal-vacunas");
+  if (modal) modal.classList.add("hidden");
+}
+
+function cambiarTabVacuna(tab) {
+  const esUsar = tab === "usar";
+  document
+    .getElementById("vista-vacunas-lista")
+    ?.classList.toggle("hidden", !esUsar);
+  document
+    .getElementById("vista-vacunas-form")
+    ?.classList.toggle("hidden", esUsar);
+
+  const btnUsar = document.getElementById("tab-btn-usar-vacuna");
+  const btnNuevo = document.getElementById("tab-btn-nuevo-vacuna");
+
+  if (btnUsar && btnNuevo) {
+    btnUsar.className = esUsar
+      ? "px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-teal-600 text-teal-800 bg-white cursor-pointer"
+      : "px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer";
+    btnNuevo.className = !esUsar
+      ? "px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-teal-600 text-teal-800 bg-white cursor-pointer"
+      : "px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer";
+  }
+}
+
+function poblarSelectorConsumiblesVacuna() {
+  const select = document.getElementById("vacuna-consumible-select");
+  if (!select) return;
+
+  const consumibles = Array.from(CATALOGO_PROTOCOLO_MAP.entries())
+    .filter(([_, info]) => {
+      const n = String(info.nombre || "").toUpperCase();
+      return (
+        n.includes("JERINGA") ||
+        n.includes("AGUJA") ||
+        n.includes("GUANTE") ||
+        n.includes("TORUNDA") ||
+        n.includes("ALGODON")
+      );
+    })
+    .sort((a, b) => a[1].nombre.localeCompare(b[1].nombre));
+
+  select.innerHTML = [
+    `<option value="">Selecciona aguja, jeringa o consumible...</option>`,
+    ...consumibles.map(
+      ([cod, info]) =>
+        `<option value="${cod}">${info.nombre} (Disp: ${info.stock} ${info.unidad})</option>`,
+    ),
+  ].join("");
+}
+
+function agregarConsumibleVacuna() {
+  const select = document.getElementById("vacuna-consumible-select");
+  const inpCant = document.getElementById("vacuna-consumible-cant");
+  const codigo = (select?.value || "").trim();
+  const cantidad = parseFloat(inpCant?.value || "0");
+
+  if (!codigo) {
+    mostrarToast("Selecciona una aguja o jeringa del listado.", "warning");
+    return;
+  }
+  if (isNaN(cantidad) || cantidad <= 0) {
+    mostrarToast("Ingresa una cantidad válida mayor a 0.", "warning");
+    return;
+  }
+
+  const info = CATALOGO_PROTOCOLO_MAP.get(codigo) || {
+    nombre: codigo,
+    unidad: "Pieza",
+  };
+  const existente = CONSUMIBLES_VACUNA_SELECCIONADOS.find(
+    (c) => c.codigo_barras === codigo,
+  );
+  if (existente) {
+    existente.cantidad = Number((existente.cantidad + cantidad).toFixed(3));
+  } else {
+    CONSUMIBLES_VACUNA_SELECCIONADOS.push({
+      codigo_barras: codigo,
+      nombre: info.nombre,
+      unidad: info.unidad,
+      cantidad,
+    });
+  }
+
+  select.value = "";
+  inpCant.value = "1";
+  renderizarConsumiblesVacunaSeleccionados();
+}
+
+function quitarConsumibleVacuna(index) {
+  CONSUMIBLES_VACUNA_SELECCIONADOS.splice(index, 1);
+  renderizarConsumiblesVacunaSeleccionados();
+}
+
+function renderizarConsumiblesVacunaSeleccionados() {
+  const box = document.getElementById(
+    "lista-consumibles-vacuna-seleccionados",
+  );
+  if (!box) return;
+
+  if (!CONSUMIBLES_VACUNA_SELECCIONADOS.length) {
+    box.innerHTML = `<div class="text-xs text-amber-800/80 italic">Ningún consumible agregado aún (puedes agregar las agujas y jeringas que pidió el médico).</div>`;
+    return;
+  }
+
+  box.innerHTML = CONSUMIBLES_VACUNA_SELECCIONADOS.map(
+    (item, idx) => `
+      <div class="flex items-center justify-between bg-white border border-amber-200 rounded-lg px-3 py-1.5 text-xs">
+        <span class="font-semibold text-slate-800">${item.nombre}</span>
+        <div class="flex items-center gap-2">
+          <span class="font-mono font-bold text-amber-950">${item.cantidad} ${item.unidad}</span>
+          <button type="button" onclick="quitarConsumibleVacuna(${idx})" class="text-red-600 hover:text-red-800 font-bold cursor-pointer">✕</button>
+        </div>
+      </div>
+    `,
+  ).join("");
+}
+
+async function cargarKitsVacunas(codigoResaltar = null) {
+  const db = getSupabaseClientProtocolos();
+  if (!db) {
+    mostrarToast("No se encontró conexión activa a Supabase.", "error");
+    return [];
+  }
+
+  const rancho = state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+
+  const { data, error } = await db
+    .from("vacunas_kits")
+    .select(`
+      id_kit,
+      codigo_kit,
+      nombre_kit,
+      descripcion,
+      activo,
+      vacunas_kits_detalle (
+        id_detalle,
+        codigo_barras,
+        dosis_por_vaca
+      )
+    `)
+    .eq("id_rancho", rancho)
+    .eq("area", area)
+    .eq("activo", true)
+    .order("nombre_kit", { ascending: true });
+
+  if (error) {
+    console.error("Error cargando kits de vacunas:", error);
+    mostrarToast("Error al cargar kits de vacunas: " + error.message, "error");
+    return [];
+  }
+
+  LISTA_VACUNAS_CACHE = data || [];
+  renderizarListaVacunas(LISTA_VACUNAS_CACHE, codigoResaltar);
+  return LISTA_VACUNAS_CACHE;
+}
+
+function renderizarListaVacunas(lista, codigoResaltar = null) {
+  const contenedor = document.getElementById("contenedor-lista-vacunas");
+  if (!contenedor) return;
+
+  if (!lista || lista.length === 0) {
+    contenedor.innerHTML = `
+      <div class="text-center py-6 text-slate-500 text-sm border border-dashed border-slate-300 rounded-xl">
+        No hay kits de vacunación registrados aún. Crea el primero en <b>+ Crear / Editar Kit de Vacunas</b>.
+      </div>`;
+    return;
+  }
+
+  const nVacas = Math.max(1, Number(cantidadVacasJornada || 1));
+
+  contenedor.innerHTML = lista
+    .map((k) => {
+      const codigo = (
+        k.codigo_kit || `VAC-${String(k.id_kit).padStart(3, "0")}`
+      ).toUpperCase();
+      const resaltado =
+        codigoResaltar && codigo === codigoResaltar.toUpperCase();
+      const detalles = k.vacunas_kits_detalle || [];
+
+      const filasCalculadas = detalles
+        .map((d) => {
+          const info = CATALOGO_PROTOCOLO_MAP.get(d.codigo_barras);
+          const nombre = info ? info.nombre : d.codigo_barras;
+          const unidad = info?.unidad || "Pieza";
+          const disp = info?.stock ?? 0;
+          const porVaca = Number(d.dosis_por_vaca || 1);
+          const totalReq = Number((porVaca * nVacas).toFixed(3));
+          const alcanza = disp >= totalReq;
+
+          return `
+            <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-100 last:border-0">
+              <div class="min-w-0 pr-2">
+                <span class="font-semibold text-slate-800">${nombre}</span>
+                <span class="text-[11px] text-slate-400 ml-1">(${porVaca} × ${nVacas} vacas)</span>
+              </div>
+              <div class="text-right whitespace-nowrap">
+                <span class="font-mono font-extrabold ${alcanza ? "text-teal-800" : "text-red-600"}">
+                  ${totalReq} ${unidad}
+                </span>
+                <span class="text-[10px] ${alcanza ? "text-slate-400" : "text-red-600 font-bold"} block">
+                  Disp: ${disp}
+                </span>
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      return `
+      <div class="border ${resaltado ? "border-teal-500 ring-2 ring-teal-500/20" : "border-slate-200"} rounded-xl p-4 bg-white shadow-xs space-y-3">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <span class="inline-block px-2 py-0.5 rounded bg-teal-50 text-teal-800 font-mono text-xs font-bold">
+              ${codigo}
+            </span>
+            <h4 class="font-bold text-slate-900 text-base mt-1">${k.nombre_kit}</h4>
+            ${k.descripcion ? `<p class="text-xs text-slate-500 mt-0.5">${k.descripcion}</p>` : ""}
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="imprimirEtiquetaVacunaById(${k.id_kit})"
+              class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-teal-800 hover:bg-teal-50 border border-slate-200 cursor-pointer">
+              🖨️ Etiqueta
+            </button>
+            <button type="button" onclick="editarKitVacunaById(${k.id_kit})"
+              class="px-2.5 py-1 rounded-lg text-xs font-semibold text-slate-700 hover:text-amber-700 hover:bg-amber-50 border border-slate-200 cursor-pointer">
+              ✏️ Editar
+            </button>
+          </div>
+        </div>
+
+        <div class="bg-slate-50 rounded-xl px-3.5 py-2 border border-slate-200">
+          <div class="text-[11px] font-bold uppercase text-slate-500 mb-1">
+            Cálculo Automático para ${nVacas} Vaca(s):
+          </div>
+          ${filasCalculadas || '<div class="text-xs text-slate-400">Sin biológicos asignados</div>'}
+        </div>
+
+        <button type="button" onclick="cargarKitVacunasAlVale(${k.id_kit})"
+          class="w-full py-2.5 px-4 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold transition cursor-pointer shadow-xs">
+          + Sumar Kit (${nVacas} vacas) + Consumibles al Vale
+        </button>
+      </div>`;
+    })
+    .join("");
+}
+
+async function cargarKitVacunasAlVale(idKit) {
+  const kit = LISTA_VACUNAS_CACHE.find((k) => k.id_kit === idKit);
+  if (!kit) return;
+
+  const inpVacas = document.getElementById("vacuna-cantidad-vacas");
+  const nVacas = parseInt(inpVacas?.value || "1", 10);
+  if (isNaN(nVacas) || nVacas <= 0) {
+    mostrarToast("Ingresa una cantidad válida de vacas.", "warning");
+    return;
+  }
+  cantidadVacasJornada = nVacas;
+
+  const selectCorral = document.getElementById("vacuna-destino-corral");
+  if (selectCorral) {
+    destinoVacunaSeleccionado = selectCorral.value;
+  }
+
+  const inpMed = document.getElementById("vacuna-medico-input");
+  if (inpMed && inpMed.value.trim()) {
+    ultimoMedicoCapturado = inpMed.value.trim().toUpperCase();
+  }
+
+  const detalles = kit.vacunas_kits_detalle || [];
+  if (!detalles.length) {
+    mostrarToast("Este kit no tiene vacunas configuradas.", "warning");
+    return;
+  }
+
+  if (state.activeView !== "escaner") {
+    await cambiarVista("escaner");
+  }
+
+  const itemsAProcesar = [
+    ...detalles.map((d) => ({
+      codigo_barras: d.codigo_barras,
+      cantidad: Number((Number(d.dosis_por_vaca || 1) * nVacas).toFixed(3)),
+    })),
+    ...CONSUMIBLES_VACUNA_SELECCIONADOS.map((c) => ({
+      codigo_barras: c.codigo_barras,
+      cantidad: Number(c.cantidad),
+    })),
+  ];
+
+  let agregados = 0;
+
+  for (const item of itemsAProcesar) {
+    const producto = await buscarProductoPorCodigo(
+      item.codigo_barras,
+      state.activeRanchId,
+      obtenerAreaProtocoloActiva(),
+    );
+
+    if (!producto || !producto.lotes || producto.lotes.length === 0) {
+      mostrarToast(
+        `Sin stock disponible para ${item.codigo_barras} (${kit.nombre_kit}).`,
+        "error",
+      );
+      continue;
+    }
+
+    let restante = item.cantidad;
+    for (const lote of producto.lotes) {
+      if (restante <= 0) break;
+      const disponible = parseFloat(lote.existencia_actual || 0);
+      if (disponible <= 0) continue;
+
+      const tomar = Math.min(disponible, restante);
+      const ok = agregarItemAlCarritoInterno(producto, lote, tomar);
+      if (ok) {
+        restante = Number((restante - tomar).toFixed(3));
+        agregados++;
+      } else {
+        break;
+      }
+    }
+
+    if (restante > 0) {
+      mostrarToast(
+        `Stock incompleto de ${producto.nombre}: faltaron ${restante} ${producto.unidad_medida}.`,
+        "warning",
+      );
+    }
+  }
+
+  if (agregados > 0) {
+    const claveCorta = (kit.codigo_kit || kit.nombre_kit).replace(
+      /^VAC-/i,
+      "",
+    );
+    vacunasCargadasEnVale.push(`${claveCorta} (${nVacas} vacas)`);
+    vacasProtocoloSeleccionadas = `${nVacas} vacas`;
+    CONSUMIBLES_VACUNA_SELECCIONADOS = [];
+    renderizarConsumiblesVacunaSeleccionados();
+    renderCarritoValeSalida();
+    actualizarBarraResumenVacunasModal();
+
+    mostrarToast(
+      `🐄 Kit "${kit.nombre_kit}" para ${nVacas} vacas agregado → ${destinoVacunaSeleccionado}.`,
+      "success",
+    );
+  }
+}
+
+function generarCodigoVacunaAuto() {
+  const consecutivo = String((LISTA_VACUNAS_CACHE?.length || 0) + 1).padStart(
+    3,
+    "0",
+  );
+  const input = document.getElementById("vac-codigo");
+  if (input) input.value = `VAC-${consecutivo}`;
+}
+
+function resetFormVacuna() {
+  document.getElementById("vac-edit-id").value = "";
+  document.getElementById("vac-codigo").value = "";
+  document.getElementById("vac-nombre").value = "";
+  document.getElementById("vac-descripcion").value = "";
+  document.getElementById("vac-insumo-codigo").value = "";
+  document.getElementById("vac-insumo-cantidad").value = "1";
+  INSUMOS_VACUNA_TEMP = [];
+  renderizarTablaInsumosVacunaTemp();
+}
+
+function editarKitVacunaById(idKit) {
+  const kit = LISTA_VACUNAS_CACHE.find((k) => k.id_kit === idKit);
+  if (!kit) return;
+
+  document.getElementById("vac-edit-id").value = kit.id_kit;
+  document.getElementById("vac-codigo").value = kit.codigo_kit || "";
+  document.getElementById("vac-nombre").value = kit.nombre_kit || "";
+  document.getElementById("vac-descripcion").value = kit.descripcion || "";
+
+  INSUMOS_VACUNA_TEMP = (kit.vacunas_kits_detalle || []).map((d) => ({
+    codigo_barras: d.codigo_barras,
+    nombre: obtenerNombreProductoProtocolo(d.codigo_barras),
+    dosis_por_vaca: parseFloat(d.dosis_por_vaca),
+  }));
+
+  renderizarTablaInsumosVacunaTemp();
+  cambiarTabVacuna("nuevo");
+}
+
+function agregarInsumoTemporalVacuna() {
+  const inputCod = document.getElementById("vac-insumo-codigo");
+  const inputCant = document.getElementById("vac-insumo-cantidad");
+
+  const codigo = (inputCod?.value || "").trim();
+  const dosis = parseFloat(inputCant?.value || "0");
+
+  if (!codigo) {
+    mostrarToast("Escanea o escribe el código de barras de la vacuna.", "warning");
+    return;
+  }
+  if (isNaN(dosis) || dosis <= 0) {
+    mostrarToast("Ingresa una dosis válida mayor a 0.", "warning");
+    return;
+  }
+
+  const existente = INSUMOS_VACUNA_TEMP.find((i) => i.codigo_barras === codigo);
+  if (existente) {
+    existente.dosis_por_vaca = Number(
+      (existente.dosis_por_vaca + dosis).toFixed(3),
+    );
+  } else {
+    INSUMOS_VACUNA_TEMP.push({
+      codigo_barras: codigo,
+      nombre: obtenerNombreProductoProtocolo(codigo),
+      dosis_por_vaca: dosis,
+    });
+  }
+
+  inputCod.value = "";
+  inputCant.value = "1";
+  inputCod.focus();
+  renderizarTablaInsumosVacunaTemp();
+}
+
+function quitarInsumoTemporalVacuna(index) {
+  INSUMOS_VACUNA_TEMP.splice(index, 1);
+  renderizarTablaInsumosVacunaTemp();
+}
+
+function renderizarTablaInsumosVacunaTemp() {
+  const tbody = document.getElementById("tbody-insumos-vacunas");
+  if (!tbody) return;
+
+  if (INSUMOS_VACUNA_TEMP.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">Agrega al menos un biológico o secador al kit</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = INSUMOS_VACUNA_TEMP.map(
+    (item, idx) => `
+    <tr>
+      <td class="px-3 py-2 font-mono font-semibold">${item.codigo_barras}</td>
+      <td class="px-3 py-2">${item.nombre}</td>
+      <td class="px-3 py-2 text-right font-bold">${item.dosis_por_vaca}</td>
+      <td class="px-3 py-2 text-center">
+        <button type="button" onclick="quitarInsumoTemporalVacuna(${idx})" class="text-rose-600 hover:text-rose-800 font-bold cursor-pointer">
+          ✕
+        </button>
+      </td>
+    </tr>
+  `,
+  ).join("");
+}
+
+async function guardarKitVacunas() {
+  const db = getSupabaseClientProtocolos();
+  if (!db) {
+    mostrarToast("No se encontró conexión a Supabase.", "error");
+    return;
+  }
+
+  const idEdit = document.getElementById("vac-edit-id").value;
+  let codigo = (document.getElementById("vac-codigo").value || "")
+    .trim()
+    .toUpperCase();
+  const nombre = (document.getElementById("vac-nombre").value || "").trim();
+  const descripcion = (
+    document.getElementById("vac-descripcion").value || ""
+  ).trim();
+
+  if (!nombre) {
+    mostrarToast("Escribe el nombre del kit de vacunación.", "warning");
+    return;
+  }
+  if (!codigo) {
+    codigo = `VAC-${String((LISTA_VACUNAS_CACHE?.length || 0) + 1).padStart(3, "0")}`;
+  }
+  if (!codigo.startsWith("VAC-")) {
+    codigo = `VAC-${codigo}`;
+  }
+  if (INSUMOS_VACUNA_TEMP.length === 0) {
+    mostrarToast("Agrega al menos un biológico al kit.", "warning");
+    return;
+  }
+
+  const rancho = state.activeRanchId;
+  const area = obtenerAreaProtocoloActiva();
+  let idKit = idEdit ? parseInt(idEdit, 10) : null;
+
+  if (idKit) {
+    const { error } = await db
+      .from("vacunas_kits")
+      .update({
+        codigo_kit: codigo,
+        nombre_kit: nombre,
+        descripcion: descripcion || null,
+      })
+      .eq("id_kit", idKit);
+
+    if (error) {
+      mostrarToast("Error al actualizar kit: " + error.message, "error");
+      return;
+    }
+
+    await db.from("vacunas_kits_detalle").delete().eq("id_kit", idKit);
+  } else {
+    const { data, error } = await db
+      .from("vacunas_kits")
+      .insert({
+        id_rancho: rancho,
+        area: area,
+        codigo_kit: codigo,
+        nombre_kit: nombre,
+        descripcion: descripcion || null,
+        activo: true,
+      })
+      .select("id_kit")
+      .single();
+
+    if (error) {
+      mostrarToast("Error al guardar kit: " + error.message, "error");
+      return;
+    }
+    idKit = data.id_kit;
+  }
+
+  const filasDetalle = INSUMOS_VACUNA_TEMP.map((i) => ({
+    id_kit: idKit,
+    codigo_barras: i.codigo_barras,
+    dosis_por_vaca: i.dosis_por_vaca,
+  }));
+
+  const { error: errDet } = await db
+    .from("vacunas_kits_detalle")
+    .insert(filasDetalle);
+  if (errDet) {
+    mostrarToast("Error guardando biológicos: " + errDet.message, "error");
+    return;
+  }
+
+  mostrarToast(`Kit de vacunación "${nombre}" (${codigo}) guardado.`, "success");
+  resetFormVacuna();
+  await cargarKitsVacunas();
+  cambiarTabVacuna("usar");
+}
+
+function imprimirEtiquetaVacunaById(idKit) {
+  const kit = LISTA_VACUNAS_CACHE.find((k) => k.id_kit === idKit);
+  if (!kit) return;
+  const codigo = (
+    kit.codigo_kit || `VAC-${String(kit.id_kit).padStart(3, "0")}`
+  ).toUpperCase();
+  const totalInsumos = (kit.vacunas_kits_detalle || []).length;
+  const resumen =
+    totalInsumos > 0
+      ? `${totalInsumos} biológico${totalInsumos === 1 ? "" : "s"} • Kit Vacunación`
+      : "Kit de Vacunación";
+
+  imprimirEtiquetaCodigo(codigo, `VAC: ${kit.nombre_kit}`, resumen);
+}
+
 // Exponer funciones al ámbito global (necesario por type="module")
 Object.assign(window, {
   abrirModalProtocolos,
@@ -4072,4 +5023,20 @@ Object.assign(window, {
   sincronizarVacasProtocoloEnVale,
   imprimirEtiquetaProtocoloById,
   editarProtocoloById,
+  abrirModalVacunas,
+  cerrarModalVacunas,
+  cambiarTabVacuna,
+  sincronizarDestinoVacunaEnVale,
+  sincronizarMedicoVacunaEnVale,
+  actualizarCalculoVacunasEnVivo,
+  agregarConsumibleVacuna,
+  quitarConsumibleVacuna,
+  cargarKitVacunasAlVale,
+  generarCodigoVacunaAuto,
+  agregarInsumoTemporalVacuna,
+  quitarInsumoTemporalVacuna,
+  resetFormVacuna,
+  guardarKitVacunas,
+  imprimirEtiquetaVacunaById,
+  editarKitVacunaById,
 });
