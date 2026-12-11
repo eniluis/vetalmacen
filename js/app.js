@@ -862,67 +862,139 @@ async function cargarUltimasEntradasTurno() {
   }
 }
 
+let filtroFaltantesEntradasRancho = null;
+let filtroFaltantesEntradasArea = null;
+
 async function renderVistaFaltantesEntradas(container) {
-  container.innerHTML = `<p class="text-slate-500 text-sm">Consultando faltantes por surtir...</p>`;
-  const { bajoStock } = await obtenerAlertasRancho(
-    state.activeRanchId,
-    state.activeAreaFilter,
-  );
-  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const ranchoSel = filtroFaltantesEntradasRancho || state.activeRanchId;
+  const areaSel =
+    filtroFaltantesEntradasArea ||
+    (state.activeAreaFilter && state.activeAreaFilter !== "TODAS"
+      ? state.activeAreaFilter
+      : "TODAS");
 
-  const htmlTarjetas = bajoStock.length
-    ? bajoStock
-        .map((p) => {
-          const maxNum = Number(p.stock_maximo || 0);
-          const pedirNum = Number(p.cantidad_pedir || 0);
-          return `
-            <div class="p-4 border border-red-200 bg-red-50/50 rounded-xl flex items-center justify-between gap-3">
-              <div>
-                <div class="font-bold text-slate-900 text-sm">${p.nombre}</div>
-                <div class="text-xs text-slate-500 font-mono">
-                  ${p.codigo_barras} • Actual: <b>${p.stock_total}</b> / Mín: ${p.stock_minimo}${maxNum > 0 ? ` / Máx: ${maxNum}` : ""} ${p.unidad_medida}
+  filtroFaltantesEntradasRancho = ranchoSel;
+  filtroFaltantesEntradasArea = areaSel;
+
+  const ranchoNombre = RANCH_NAMES[ranchoSel] || ranchoSel;
+  const areaNombre = AREA_NAMES[areaSel] || areaSel;
+
+  const opcionesRancho = Object.entries(RANCH_NAMES)
+    .map(
+      ([k, nom]) =>
+        `<option value="${k}" ${ranchoSel === k ? "selected" : ""}>${nom}</option>`,
+    )
+    .join("");
+
+  const opcionesArea = `
+    <option value="TODAS" ${areaSel === "TODAS" ? "selected" : ""}>🌐 Todas las Áreas</option>
+    <option value="FARMACIA" ${areaSel === "FARMACIA" ? "selected" : ""}>💊 Farmacia Veterinaria</option>
+    <option value="MANTENIMIENTO" ${areaSel === "MANTENIMIENTO" ? "selected" : ""}>🛠️ Mantenimiento</option>
+    <option value="ALMACEN" ${areaSel === "ALMACEN" ? "selected" : ""}>📦 Almacén General</option>
+  `;
+
+  container.innerHTML = `<p class="text-slate-500 text-sm">Consultando faltantes por surtir en ${ranchoNombre} (${areaNombre})...</p>`;
+
+  try {
+    const { bajoStock } = await obtenerAlertasRancho(ranchoSel, areaSel);
+
+    const htmlTarjetas = bajoStock.length
+      ? bajoStock
+          .map((p) => {
+            const maxNum = Number(p.stock_maximo || 0);
+            const pedirNum = Number(p.cantidad_pedir || 0);
+            const areaProd = p.area || (areaSel !== "TODAS" ? areaSel : "FARMACIA");
+            return `
+              <div class="p-4 border border-red-200 bg-red-50/50 rounded-xl flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold text-slate-900 text-sm">
+                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded mr-1 ${areaProd === "ALMACEN" ? "bg-amber-100 text-amber-800" : areaProd === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"}">${areaProd}</span>
+                    ${p.nombre}
+                  </div>
+                  <div class="text-xs text-slate-500 font-mono">
+                    ${p.codigo_barras} • Actual: <b>${p.stock_total}</b> / Mín: ${p.stock_minimo}${maxNum > 0 ? ` / Máx: ${maxNum}` : ""} ${p.unidad_medida}
+                  </div>
+                  ${
+                    pedirNum > 0
+                      ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                          Sugerido a surtir: ${pedirNum} ${p.unidad_medida}
+                        </div>`
+                      : ""
+                  }
                 </div>
-                ${
-                  pedirNum > 0
-                    ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                        Sugerido a surtir: ${pedirNum} ${p.unidad_medida}
-                      </div>`
-                    : ""
-                }
-              </div>
-              <button type="button" data-code="${p.codigo_barras}" data-sugerido="${pedirNum > 0 ? pedirNum : ""}"
-                class="btn-surtir-faltante bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl cursor-pointer whitespace-nowrap">
-                + Dar Entrada
-              </button>
-            </div>`;
-        })
-        .join("")
-    : `<div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">No hay productos por debajo del stock mínimo en ${ranchoNombre}.</div>`;
+                <button type="button" data-code="${p.codigo_barras}" data-rancho="${ranchoSel}" data-area="${areaProd}" data-sugerido="${pedirNum > 0 ? pedirNum : ""}"
+                  class="btn-surtir-faltante bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl cursor-pointer whitespace-nowrap">
+                  + Dar Entrada
+                </button>
+              </div>`;
+          })
+          .join("")
+      : `<div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">No hay productos por debajo del stock mínimo en ${ranchoNombre} (${areaNombre}).</div>`;
 
-  container.innerHTML = `
-    <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-      <div class="border-b border-slate-100 pb-3">
-        <h2 class="font-bold text-lg text-slate-800">🚨 Faltantes por Surtir — ${ranchoNombre}</h2>
-        <p class="text-xs text-slate-500">Selecciona un faltante para ir directo a registrar su entrada.</p>
-      </div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlTarjetas}</div>
-    </div>`;
+    container.innerHTML = `
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h2 class="font-bold text-lg text-slate-800">🚨 Faltantes por Surtir — ${ranchoNombre}</h2>
+            <p class="text-xs text-slate-500">${areaNombre} • Filtra por rancho o área y selecciona un producto para registrar su entrada.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="filtro-faltantes-ent-rancho" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+              ${opcionesRancho}
+            </select>
+            <select id="filtro-faltantes-ent-area" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+              ${opcionesArea}
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlTarjetas}</div>
+      </div>`;
 
-  container.querySelectorAll(".btn-surtir-faltante").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const cod = btn.dataset.code;
-      const sug = btn.dataset.sugerido;
-      const prod = await buscarProductoPorCodigo(
-        cod,
-        state.activeRanchId,
-        "TODAS",
-      );
-      state.activeView = "entradas-lector";
-      renderVistaEntradasLector(container, cod, prod, sug);
+    document
+      .getElementById("filtro-faltantes-ent-rancho")
+      ?.addEventListener("change", (e) => {
+        filtroFaltantesEntradasRancho = e.target.value;
+        renderVistaFaltantesEntradas(container);
+      });
+
+    document
+      .getElementById("filtro-faltantes-ent-area")
+      ?.addEventListener("change", (e) => {
+        filtroFaltantesEntradasArea = e.target.value;
+        renderVistaFaltantesEntradas(container);
+      });
+
+    container.querySelectorAll(".btn-surtir-faltante").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const cod = btn.dataset.code;
+        const ranchoDestino = btn.dataset.rancho || ranchoSel;
+        const areaDestino = btn.dataset.area || "FARMACIA";
+        const sug = btn.dataset.sugerido;
+
+        state.activeRanchId = ranchoDestino;
+        if (areaSel !== "TODAS") {
+          state.activeAreaFilter = areaSel;
+        }
+        actualizarBadgesCabecera();
+
+        const prod = await buscarProductoPorCodigo(
+          cod,
+          ranchoDestino,
+          "TODAS",
+        );
+        state.activeView = "entradas-lector";
+        renderVistaEntradasLector(container, cod, prod, sug);
+
+        const selAreaLector = document.getElementById("ent-area-selector");
+        if (selAreaLector && areaDestino) {
+          selAreaLector.value = areaDestino;
+        }
+      });
     });
-  });
+  } catch (err) {
+    container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error: ${err.message}</div>`;
+  }
 }
-
 async function renderVistaMisEntradas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando tus entradas registradas...</p>`;
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
