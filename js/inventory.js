@@ -120,6 +120,8 @@ export async function buscarProductoPorCodigo(
 
   const resultado = {
     ...producto,
+    stock_minimo: Number(producto.stock_minimo || 0),
+    stock_maximo: Number(producto.stock_maximo || 0),
     lotes: lotes || [],
     stock_total: (lotes || []).reduce(
       (acc, l) => acc + Number(l.existencia_actual),
@@ -153,6 +155,15 @@ export async function buscarProductosPorNombre(
 }
 
 export async function registrarEntradaCompleta(datos) {
+  const stockMin =
+    datos.stock_minimo !== undefined && datos.stock_minimo !== ""
+      ? Number(datos.stock_minimo)
+      : 2;
+  const stockMax =
+    datos.stock_maximo !== undefined && datos.stock_maximo !== ""
+      ? Number(datos.stock_maximo)
+      : 0;
+
   const rpcPayload = {
     p_uuid_movimiento: crypto.randomUUID(),
     p_codigo_barras: datos.codigo_barras,
@@ -160,7 +171,7 @@ export async function registrarEntradaCompleta(datos) {
     p_principio_activo: datos.principio_activo || null,
     p_categoria: datos.categoria,
     p_unidad_medida: datos.unidad_medida,
-    p_stock_minimo: Number(datos.stock_minimo || 2),
+    p_stock_minimo: stockMin,
     p_id_rancho: datos.id_rancho,
     p_numero_lote: datos.numero_lote,
     p_fecha_caducidad: datos.fecha_caducidad || null,
@@ -185,6 +196,14 @@ export async function registrarEntradaCompleta(datos) {
       rpcPayload,
     );
     if (error) throw error;
+
+    if (datos.stock_maximo !== undefined && datos.stock_maximo !== "") {
+      await supabase
+        .from("productos_almacen")
+        .update({ stock_maximo: stockMax })
+        .eq("codigo_barras", datos.codigo_barras);
+    }
+
     return { offline: false, data };
   } catch (err) {
     if (
@@ -399,16 +418,22 @@ export async function ajustarStockLoteAdmin({
 }
 
 export async function actualizarProductoCatalogo(codigoBarras, cambios) {
+  const payloadUpdate = {
+    nombre: cambios.nombre,
+    principio_activo: cambios.principio_activo || null,
+    categoria: cambios.categoria,
+    unidad_medida: cambios.unidad_medida,
+    stock_minimo: Number(cambios.stock_minimo || 0),
+    costo_unitario: Number(cambios.costo_unitario || 0),
+  };
+
+  if (cambios.stock_maximo !== undefined) {
+    payloadUpdate.stock_maximo = Number(cambios.stock_maximo || 0);
+  }
+
   const { error } = await supabase
     .from("productos_almacen")
-    .update({
-      nombre: cambios.nombre,
-      principio_activo: cambios.principio_activo || null,
-      categoria: cambios.categoria,
-      unidad_medida: cambios.unidad_medida,
-      stock_minimo: Number(cambios.stock_minimo || 0),
-      costo_unitario: Number(cambios.costo_unitario || 0),
-    })
+    .update(payloadUpdate)
     .eq("codigo_barras", codigoBarras);
 
   if (error) throw error;
@@ -448,6 +473,7 @@ export async function obtenerExistenciasRancho(
       categoria: "GENERAL",
       unidad_medida: "Pieza",
       stock_minimo: 0,
+      stock_maximo: 0,
       costo_unitario: 0,
     },
   }));
@@ -533,6 +559,12 @@ export async function obtenerAlertasRancho(
   const caducidades = [];
 
   for (const prod of productos || []) {
+    const min = Number(prod.stock_minimo || 0);
+    const max = Number(prod.stock_maximo || 0);
+
+    // Productos sobre pedido / sustituidos (0 / 0) no generan alertas de bajo stock
+    if (min === 0 && max === 0) continue;
+
     const lotesProd = (lotes || []).filter(
       (l) => l.codigo_barras === prod.codigo_barras,
     );
@@ -541,10 +573,16 @@ export async function obtenerAlertasRancho(
       0,
     );
 
-    if (stockTotal <= Number(prod.stock_minimo)) {
+    if (stockTotal <= min) {
+      const cantidadPedir =
+        max > 0 ? Math.max(0, Number((max - stockTotal).toFixed(3))) : 0;
+
       bajoStock.push({
         ...prod,
+        stock_minimo: min,
+        stock_maximo: max,
         stock_total: stockTotal,
+        cantidad_pedir: cantidadPedir,
       });
     }
   }

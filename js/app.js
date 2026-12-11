@@ -34,7 +34,7 @@ import {
   obtenerMovimientosPendientes,
   marcarMovimientosExportados,
   obtenerResumenGlobalRanchos,
-} from "./inventory.js?v=14";
+} from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
 
 let scanner = null;
@@ -1064,6 +1064,14 @@ function renderVistaEscaner(container) {
 
 function generarUrlWhatsappReorden(producto, stockActual) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const maxStock = Number(producto.stock_maximo || 0);
+  const cantPedir =
+    producto.cantidad_pedir !== undefined
+      ? Number(producto.cantidad_pedir)
+      : maxStock > 0
+        ? Math.max(0, Number((maxStock - Number(stockActual || 0)).toFixed(3)))
+        : 0;
+
   const texto = [
     `*SOLICITUD DE REORDEN - VETALMACÉN (${producto.area || "FARMACIA"})*`,
     `*Rancho:* ${ranchoNombre}`,
@@ -1072,7 +1080,10 @@ function generarUrlWhatsappReorden(producto, stockActual) {
       ? `*Principio Activo:* ${producto.principio_activo}`
       : null,
     `*Código:* ${producto.codigo_barras}`,
-    `*Existencia Actual:* ${stockActual} ${producto.unidad_medida} (Mínimo: ${producto.stock_minimo})`,
+    `*Existencia Actual:* ${stockActual} ${producto.unidad_medida} (Mín: ${producto.stock_minimo}${maxStock > 0 ? ` / Máx: ${maxStock}` : ""})`,
+    cantPedir > 0
+      ? `*Cantidad a Pedir (para llegar a Máx):* *${cantPedir} ${producto.unidad_medida}*`
+      : null,
     `*Solicita:* ${state.currentUser.nombre}`,
   ]
     .filter(Boolean)
@@ -1219,7 +1230,13 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     }
 
     state.selectedProduct = producto;
-    const stockBajo = producto.stock_total <= producto.stock_minimo;
+    const minVal = Number(producto.stock_minimo || 0);
+    const maxVal = Number(producto.stock_maximo || 0);
+    const esSobrePedido = minVal === 0 && maxVal === 0;
+    const stockBajo = !esSobrePedido && producto.stock_total <= minVal;
+    const cantPedirScan =
+      maxVal > 0 ? Math.max(0, Number((maxVal - producto.stock_total).toFixed(3))) : 0;
+
     const whatsappUrl = generarUrlWhatsappReorden(
       producto,
       producto.stock_total,
@@ -1256,13 +1273,18 @@ async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
             <span class="text-2xl font-extrabold ${stockBajo ? "text-red-600" : "text-emerald-600"}">
               ${producto.stock_total} <small class="text-xs font-normal">${producto.unidad_medida}</small>
             </span>
+            ${
+              !esSobrePedido
+                ? `<span class="text-[11px] text-slate-400 block">Mín: ${minVal}${maxVal > 0 ? ` • Máx: ${maxVal}` : ""}</span>`
+                : `<span class="text-[11px] text-slate-400 block">Sobre pedido</span>`
+            }
           </div>
         </div>
 
         ${
           stockBajo
             ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-red-700">⚠️ Stock en nivel mínimo (${producto.stock_minimo} ${producto.unidad_medida})</span>
+                <span class="text-xs font-semibold text-red-700">⚠️ Stock en nivel mínimo (${minVal} ${producto.unidad_medida})${cantPedirScan > 0 ? ` • Pedir: <b>${cantPedirScan} ${producto.unidad_medida}</b>` : ""}</span>
                 <a href="${whatsappUrl}" target="_blank" rel="noopener"
                   class="inline-flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
                   📲 Pedir a ${COMPRAS_WHATSAPP.nombre}
@@ -1448,6 +1470,10 @@ function renderFormularioAltaOEntrada(
     productoExistente && productoExistente.stock_minimo !== undefined
       ? productoExistente.stock_minimo
       : 2;
+  const maxActual =
+    productoExistente && productoExistente.stock_maximo !== undefined
+      ? productoExistente.stock_maximo
+      : 0;
   const costoActual =
     productoExistente && productoExistente.costo_unitario !== undefined
       ? productoExistente.costo_unitario
@@ -1573,7 +1599,7 @@ function renderFormularioAltaOEntrada(
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
+      <div class="grid grid-cols-1 md:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
         <div>
           <label class="block text-xs font-semibold text-slate-500 mb-1">Número de Lote *</label>
           <input id="alta-lote" type="text" required placeholder="Ej. L-2026A"
@@ -1592,6 +1618,11 @@ function renderFormularioAltaOEntrada(
         <div>
           <label class="block text-xs font-semibold text-slate-500 mb-1">Stock Mínimo</label>
           <input id="alta-minimo" type="number" step="0.01" min="0" value="${minActual}"
+            class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-500 mb-1">Stock Máximo</label>
+          <input id="alta-maximo" type="number" step="0.01" min="0" value="${maxActual}"
             class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm" />
         </div>
         <div>
@@ -1660,6 +1691,7 @@ function renderFormularioAltaOEntrada(
           categoria: categoriaSeleccionada,
           unidad_medida: document.getElementById("alta-unidad").value,
           stock_minimo: document.getElementById("alta-minimo").value,
+          stock_maximo: document.getElementById("alta-maximo").value,
           costo_unitario: document.getElementById("alta-costo").value,
           id_rancho: ranchoDestino,
           area:
@@ -1712,6 +1744,7 @@ function renderFormularioAltaOEntrada(
               "STOCK_MINIMO",
               "ANAQUEL",
               "COSTO_UNITARIO",
+              "STOCK_MAXIMO",
             ],
             filas: [
               [
@@ -1726,6 +1759,7 @@ function renderFormularioAltaOEntrada(
                 2,
                 "Refri 1",
                 185.5,
+                20,
               ],
               [
                 "7501234567890",
@@ -1739,6 +1773,7 @@ function renderFormularioAltaOEntrada(
                 2,
                 "Almacén A",
                 450.0,
+                30,
               ],
             ],
             formatosMoneda: [10],
@@ -1819,6 +1854,7 @@ function renderFormularioAltaOEntrada(
               costo_unitario: Number(
                 String(cols[10] || "0").replace(/[^0-9.-]/g, ""),
               ),
+              stock_maximo: Number(cols[11] || 0),
             });
           }
 
@@ -2110,7 +2146,7 @@ async function renderVistaExistencias(container) {
                                 <h3 class="font-bold text-sm text-amber-950">✏️ Editar Ficha de Catálogo (${prod.codigo_barras})</h3>
                                 <button type="button" id="btn-cancel-edit" class="text-xs text-slate-600 hover:underline">Cerrar</button>
                             </div>
-                            <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
+                            <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
                                 <div>
                                     <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nombre Comercial</label>
                                     <input id="edit-nombre" type="text" required value="${prod.nombre}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
@@ -2128,6 +2164,10 @@ async function renderVistaExistencias(container) {
                                 <div>
                                     <label class="block text-[11px] font-semibold text-slate-600 mb-1">Stock Mínimo (${prod.unidad_medida})</label>
                                     <input id="edit-min" type="number" step="0.01" min="0" value="${prod.stock_minimo}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-slate-600 mb-1">Stock Máximo (${prod.unidad_medida})</label>
+                                    <input id="edit-max" type="number" step="0.01" min="0" value="${prod.stock_maximo || 0}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
                                 </div>
                                 <div>
                                     <label class="block text-[11px] font-semibold text-slate-600 mb-1">Costo Unitario ($)</label>
@@ -2155,6 +2195,7 @@ async function renderVistaExistencias(container) {
                 categoria: document.getElementById("edit-cat").value,
                 unidad_medida: prod.unidad_medida,
                 stock_minimo: document.getElementById("edit-min").value,
+                stock_maximo: document.getElementById("edit-max").value,
                 costo_unitario: document.getElementById("edit-costo").value,
               });
               mostrarToast("Producto actualizado correctamente.", "success");
@@ -2524,7 +2565,7 @@ async function renderVistaKardex(container) {
 }
 
 // ============================================================================
-// VISTA 5: ALERTAS DE BAJO STOCK Y CADUCIDADES
+// VISTA 5: ALERTAS DE BAJO STOCK Y CADUCIDADES (OPCIÓN B: REPOSICIÓN AL MÁXIMO)
 // ============================================================================
 async function renderVistaAlertas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades...</p>`;
@@ -2541,32 +2582,55 @@ async function renderVistaAlertas(container) {
     `*Rancho:* ${ranchoNombre}`,
     `*Fecha:* ${new Date().toLocaleDateString("es-MX")}`,
     `---------------------------`,
-    ...bajoStock.map(
-      (p) =>
-        `• *${p.nombre}* (${p.codigo_barras}): Quedan *${p.stock_total}* ${p.unidad_medida} (Mín: ${p.stock_minimo})`,
-    ),
+    ...bajoStock.map((p) => {
+      const maxTxt = Number(p.stock_maximo || 0) > 0 ? ` / Máx: ${p.stock_maximo}` : "";
+      const pedirTxt =
+        Number(p.cantidad_pedir || 0) > 0
+          ? ` → *PEDIR: ${p.cantidad_pedir} ${p.unidad_medida}*`
+          : "";
+      return `• *${p.nombre}* (${p.codigo_barras}): Quedan *${p.stock_total}* ${p.unidad_medida} (Mín: ${p.stock_minimo}${maxTxt})${pedirTxt}`;
+    }),
   ];
   const urlWhatsappMasivo = `https://wa.me/${COMPRAS_WHATSAPP.phone}?text=${encodeURIComponent(lineasWhatsapp.join("\n"))}`;
 
   const htmlBajoStock = bajoStock.length
     ? bajoStock
-        .map(
-          (p) => `
+        .map((p) => {
+          const maxNum = Number(p.stock_maximo || 0);
+          const pedirNum = Number(p.cantidad_pedir || 0);
+          const urlIndiv = generarUrlWhatsappReorden(p, p.stock_total);
+
+          return `
           <div class="p-3.5 border border-red-200 bg-red-50/60 rounded-xl flex items-center justify-between gap-3">
             <div>
               <div class="font-bold text-slate-900 text-sm">${p.nombre}</div>
-              <div class="text-xs text-slate-500 font-mono">${p.codigo_barras} • Mínimo: ${p.stock_minimo} ${p.unidad_medida}</div>
+              <div class="text-xs text-slate-500 font-mono">
+                ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}
+              </div>
+              ${
+                pedirNum > 0
+                  ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                      📦 Pedir para llegar a Máx: ${pedirNum} ${p.unidad_medida}
+                    </div>`
+                  : ""
+              }
             </div>
-            <div class="text-right">
-              <span class="text-base font-extrabold text-red-600">${p.stock_total} ${p.unidad_medida}</span>
-              <button data-code="${p.codigo_barras}" class="btn-ir-producto block text-xs text-emerald-700 font-semibold hover:underline mt-0.5">
-                + Surtir
-              </button>
+            <div class="text-right space-y-1">
+              <span class="text-base font-extrabold text-red-600 block">${p.stock_total} ${p.unidad_medida}</span>
+              <div class="flex items-center justify-end gap-2">
+                <a href="${urlIndiv}" target="_blank" rel="noopener"
+                  class="text-[11px] bg-green-600 hover:bg-green-700 text-white font-semibold px-2 py-1 rounded-md">
+                  📲 Pedir
+                </a>
+                <button data-code="${p.codigo_barras}" class="btn-ir-producto text-xs text-emerald-700 font-semibold hover:underline">
+                  + Surtir
+                </button>
+              </div>
             </div>
-          </div>`,
-        )
+          </div>`;
+        })
         .join("")
-    : `<p class="text-sm text-slate-400">Todo el catálogo de esta área está por encima del stock mínimo.</p>`;
+    : `<p class="text-sm text-slate-400">Todo el catálogo activo de esta área está por encima del stock mínimo.</p>`;
 
   const htmlCaducidades = caducidades.length
     ? caducidades
@@ -2597,7 +2661,7 @@ async function renderVistaAlertas(container) {
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 class="font-bold text-lg text-slate-800">🚨 Productos con Bajo Stock — ${ranchoNombre}</h2>
-            <p class="text-xs text-slate-500">${areaNombre} • Artículos en nivel mínimo o agotados.</p>
+            <p class="text-xs text-slate-500">${areaNombre} • Alertas en mínimo real con cálculo de reposición al máximo.</p>
           </div>
           ${
             bajoStock.length
@@ -2931,10 +2995,13 @@ async function renderVistaGlobalAdmin(container) {
           }, 0);
 
         const bajos = productos.filter((p) => {
+          const min = Number(p.stock_minimo || 0);
+          const max = Number(p.stock_maximo || 0);
+          if (min === 0 && max === 0) return false;
           const tot = lotesRancho
             .filter((l) => l.codigo_barras === p.codigo_barras)
             .reduce((acc, l) => acc + Number(l.existencia_actual), 0);
-          return tot <= Number(p.stock_minimo);
+          return tot <= min;
         }).length;
 
         const proxCad = lotesRancho.filter((l) => {
@@ -2971,6 +3038,10 @@ async function renderVistaGlobalAdmin(container) {
     const filasMatriz = productos
       .map((p) => {
         let sumaGlobal = 0;
+        const min = Number(p.stock_minimo || 0);
+        const max = Number(p.stock_maximo || 0);
+        const esSobrePedido = min === 0 && max === 0;
+
         const celdasRanchos = ranchKeys
           .map((rKey) => {
             const cant = lotes
@@ -2980,7 +3051,7 @@ async function renderVistaGlobalAdmin(container) {
               )
               .reduce((acc, l) => acc + Number(l.existencia_actual), 0);
             sumaGlobal += cant;
-            const alerta = cant <= Number(p.stock_minimo);
+            const alerta = !esSobrePedido && cant <= min;
             return `<td class="py-3 px-3 text-center font-semibold ${alerta ? "text-red-600 bg-red-50/40" : "text-slate-700"}">${cant}</td>`;
           })
           .join("");
