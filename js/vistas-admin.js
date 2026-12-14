@@ -39,7 +39,19 @@ function imprimirReporteExistencias({
 }) {
   const hoy = new Date();
 
-  const filasImpresion = lotes
+  const lotesOrdenados = [...lotes].sort((a, b) => {
+    const nomA = (a.productos_almacen?.nombre || "").trim();
+    const nomB = (b.productos_almacen?.nombre || "").trim();
+    const cmpNombre = nomA.localeCompare(nomB, "es", { sensitivity: "base" });
+    if (cmpNombre !== 0) return cmpNombre;
+    return String(a.numero_lote || "").localeCompare(
+      String(b.numero_lote || ""),
+      "es",
+      { sensitivity: "base" },
+    );
+  });
+
+  const filasImpresion = lotesOrdenados
     .map((l) => {
       const prod = l.productos_almacen || {};
       let estadoCad = l.fecha_caducidad || "Sin caducidad";
@@ -251,10 +263,22 @@ export async function renderVistaExistencias(container) {
       state.activeAreaFilter,
     );
 
-    if (!lotes.length) {
+   if (!lotes.length) {
       container.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-slate-400">No hay existencias registradas en ${ranchoNombre} (${areaNombre}).</div>`;
       return;
     }
+
+    lotes.sort((a, b) => {
+      const nomA = (a.productos_almacen?.nombre || "").trim();
+      const nomB = (b.productos_almacen?.nombre || "").trim();
+      const cmpNombre = nomA.localeCompare(nomB, "es", { sensitivity: "base" });
+      if (cmpNombre !== 0) return cmpNombre;
+      return String(a.numero_lote || "").localeCompare(
+        String(b.numero_lote || ""),
+        "es",
+        { sensitivity: "base" },
+      );
+    });
 
     const hoy = new Date();
     const filas = lotes
