@@ -19,6 +19,7 @@ import {
   obtenerResumenGlobalRanchos,
 } from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
+import { crearSolicitudDesdeFaltantes } from "./compras.js?v=1";
 import {
   appHooks,
   imprimirEtiquetaCodigo,
@@ -28,6 +29,208 @@ import {
   exportarExcelFaltantesCompras,
 } from "./helpers.js?v=1";
 import { CORRALES_VACUNAS } from "./escaner-vale.js?v=1";
+
+function imprimirReporteExistencias({
+  lotes,
+  ranchoNombre,
+  areaNombre,
+  textoFiltro = "",
+  catFiltro = "TODAS",
+}) {
+  const hoy = new Date();
+
+  const filasImpresion = lotes
+    .map((l) => {
+      const prod = l.productos_almacen || {};
+      let estadoCad = l.fecha_caducidad || "Sin caducidad";
+      if (l.fecha_caducidad) {
+        const dias = Math.ceil(
+          (new Date(l.fecha_caducidad) - hoy) / (1000 * 60 * 60 * 24),
+        );
+        if (dias < 0) estadoCad = `VENCIDO (${l.fecha_caducidad})`;
+        else if (dias <= 30) estadoCad = `Próx. ${dias}d (${l.fecha_caducidad})`;
+      }
+
+      const ubicacion = [
+        prod.principio_activo || "",
+        l.ubicacion_anaquel ? `Anaquel: ${l.ubicacion_anaquel}` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ");
+
+      return `
+        <tr>
+          <td class="mono">${l.codigo_barras || ""}</td>
+          <td>
+            <div class="prod-nom">${prod.nombre || ""}</div>
+            ${ubicacion ? `<div class="prod-sub">${ubicacion}</div>` : ""}
+          </td>
+          <td>${l.numero_lote || ""}</td>
+          <td>${estadoCad}</td>
+          <td class="num bold">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
+          <td class="check-box"></td>
+        </tr>`;
+    })
+    .join("");
+
+  const fechaImpresion = new Date().toLocaleString("es-MX", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const filtrosAplicados = [
+    catFiltro && catFiltro !== "TODAS" ? `Categoría: ${catFiltro}` : "",
+    textoFiltro ? `Búsqueda: "${textoFiltro}"` : "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
+
+  const win = window.open("", "_blank", "width=900,height=650");
+  if (!win) {
+    mostrarToast(
+      "Permite las ventanas emergentes para imprimir el reporte.",
+      "warning",
+    );
+    return;
+  }
+
+  win.document.write(`
+    <!doctype html>
+    <html>
+    <head>
+      <meta charset="UTF-8" />
+      <title>Existencias - ${ranchoNombre}</title>
+      <style>
+        @page {
+          size: letter portrait;
+          margin: 12mm;
+        }
+        * {
+          box-sizing: border-box;
+          margin: 0;
+          padding: 0;
+        }
+        body {
+          font-family: Arial, Helvetica, sans-serif;
+          color: #0f172a;
+          font-size: 11px;
+        }
+        .header {
+          border-bottom: 2px solid #0f172a;
+          padding-bottom: 8px;
+          margin-bottom: 10px;
+          display: flex;
+          justify-content: space-between;
+          align-items: flex-end;
+          gap: 12px;
+        }
+        .header h1 {
+          font-size: 16px;
+          font-weight: 800;
+        }
+        .meta {
+          font-size: 10px;
+          color: #475569;
+          margin-top: 2px;
+        }
+        .right-meta {
+          text-align: right;
+          font-size: 10px;
+          color: #334155;
+        }
+        table {
+          width: 100%;
+          border-collapse: collapse;
+        }
+        th {
+          background: #f1f5f9;
+          color: #0f172a;
+          font-size: 9.5px;
+          text-transform: uppercase;
+          text-align: left;
+          padding: 6px 7px;
+          border: 1px solid #cbd5e1;
+        }
+        th.num, td.num {
+          text-align: right;
+        }
+        th.check, td.check-box {
+          text-align: center;
+          width: 72px;
+        }
+        td {
+          padding: 6px 7px;
+          border: 1px solid #cbd5e1;
+          vertical-align: middle;
+        }
+        tr:nth-child(even) td {
+          background: #fafafa;
+        }
+        .mono {
+          font-family: Consolas, "Courier New", monospace;
+          font-size: 10px;
+        }
+        .prod-nom {
+          font-weight: 700;
+          color: #0f172a;
+        }
+        .prod-sub {
+          font-size: 9px;
+          color: #64748b;
+          margin-top: 1px;
+        }
+        .bold {
+          font-weight: 700;
+        }
+        .check-box {
+          height: 22px;
+        }
+      </style>
+    </head>
+    <body>
+      <div class="header">
+        <div>
+          <h1>Existencias por Lote — ${ranchoNombre}</h1>
+          <div class="meta">${areaNombre} • ${lotes.length} lote(s) listados${filtrosAplicados ? ` • ${filtrosAplicados}` : ""}</div>
+        </div>
+        <div class="right-meta">
+          <div><b>Impreso:</b> ${fechaImpresion}</div>
+          <div><b>Usuario:</b> ${state.currentUser?.nombre || ""}</div>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>Código</th>
+            <th>Producto / Ubicación</th>
+            <th>Lote</th>
+            <th>Caducidad</th>
+            <th class="num">Existencia</th>
+            <th class="check">Revisión</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasImpresion}
+        </tbody>
+      </table>
+
+      <script>
+        window.onload = () => {
+          setTimeout(() => {
+            window.print();
+            window.close();
+          }, 180);
+        };
+      <\/script>
+    </body>
+    </html>
+  `);
+  win.document.close();
+}
 
 // ============================================================================
 // EXISTENCIAS + MODO CONTEO RÁPIDO GUIADO POR ESCÁNER
@@ -131,8 +334,11 @@ export async function renderVistaExistencias(container) {
                 <span class="text-xs text-slate-500">${areaNombre} • ${lotes.length} lotes activos</span>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="btn-iniciar-conteo-rapido" class="bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold px-3.5 py-1.5 rounded-xl">
+                <button type="button" id="btn-iniciar-conteo-rapido" class="bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold px-3.5 py-1.5 rounded-xl cursor-pointer">
                     📋 Conteo Rápido (Escáner)
+                </button>
+                <button type="button" id="btn-imprimir-existencias" class="bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-3.5 py-1.5 rounded-xl cursor-pointer">
+                    🖨️ Imprimir Existencias
                 </button>
                 <input id="filtro-existencias-txt" type="text" placeholder="Buscar producto, lote o anaquel..."
                     class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none" />
@@ -163,6 +369,50 @@ export async function renderVistaExistencias(container) {
       .getElementById("btn-iniciar-conteo-rapido")
       .addEventListener("click", () => {
         renderModoConteoRapido(container, lotes);
+      });
+
+    document
+      .getElementById("btn-imprimir-existencias")
+      .addEventListener("click", () => {
+        const textoActual =
+          document.getElementById("filtro-existencias-txt")?.value.trim() ||
+          "";
+        const catActual =
+          document.getElementById("filtro-existencias-cat")?.value || "TODAS";
+        const q = textoActual.toLowerCase();
+
+        const lotesFiltrados = lotes.filter((l) => {
+          const prod = l.productos_almacen || {};
+          const textoFila = [
+            l.codigo_barras || "",
+            prod.nombre || "",
+            prod.principio_activo || "",
+            l.numero_lote || "",
+            l.ubicacion_anaquel || "",
+          ]
+            .join(" ")
+            .toLowerCase();
+
+          const matchTxt = !q || textoFila.includes(q);
+          const matchCat = catActual === "TODAS" || prod.categoria === catActual;
+          return matchTxt && matchCat;
+        });
+
+        if (!lotesFiltrados.length) {
+          mostrarToast(
+            "No hay existencias que coincidan con el filtro actual para imprimir.",
+            "warning",
+          );
+          return;
+        }
+
+        imprimirReporteExistencias({
+          lotes: lotesFiltrados,
+          ranchoNombre,
+          areaNombre,
+          textoFiltro: textoActual,
+          catFiltro: catActual,
+        });
       });
 
     const filtrarTabla = () => {
@@ -825,6 +1075,14 @@ export async function renderVistaAlertas(container) {
                 ? `<button type="button" id="btn-descargar-excel-faltantes"
                     class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
                     📊 Descargar Excel de Pedido (${bajoStock.length})
+                  </button>`
+                : ""
+            }
+            ${
+              bajoStock.length
+                ? `<button type="button" id="btn-crear-solicitud-alertas"
+                    class="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                    🧾 Generar Solicitud (${bajoStock.length})
                   </button>`
                 : ""
             }

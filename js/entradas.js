@@ -14,6 +14,7 @@ import {
   obtenerAlertasRancho,
 } from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
+import { renderPanelRecepcionPedidosEntradas } from "./compras.js?v=1";
 import {
   appHooks,
   normalizarCodigoInternoEscaneado,
@@ -99,6 +100,8 @@ export async function renderVistaEntradasLector(
 
       <div id="panel-formulario-entrada-rol"></div>
 
+<div id="panel-pedidos-pendientes-recepcion"></div>
+
       <div id="panel-ultimas-entradas-turno"></div>
     </div>
   `;
@@ -178,6 +181,9 @@ export async function renderVistaEntradasLector(
   }, 120);
 
   await cargarUltimasEntradasTurno();
+  await renderPanelRecepcionPedidosEntradas(
+    document.getElementById("panel-pedidos-pendientes-recepcion"),
+  );
 }
 
 export async function evaluarCodigoParaEntrada(codigoRaw, source = "MANUAL") {

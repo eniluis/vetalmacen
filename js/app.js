@@ -1,5 +1,6 @@
 // js/app.js
 import { RANCH_NAMES, state } from "./config.js?v=14";
+import { renderVistaCompras } from "./compras.js?v=1";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
@@ -277,4 +278,5 @@ async function cambiarVista(vista) {
   if (vista === "alertas") renderVistaAlertas(container);
   if (vista === "sincronizacion") renderVistaSincronizacion(container);
   if (vista === "global" && esAdmin) renderVistaGlobalAdmin(container);
+  if (vista === "compras") renderVistaCompras(container);
 }
