@@ -57,7 +57,8 @@ export async function crearSolicitudDesdeFaltantes(
       folio_solicitud: folio,
       id_rancho: ranchoId,
       area: areaFinal,
-      solicitado_por: state.currentUser?.nombre || state.currentUser?.id_usuario || "Usuario",
+      solicitado_por:
+        state.currentUser?.nombre || state.currentUser?.id_usuario || "Usuario",
       estado: "SOLICITADA",
       observaciones: "Generada automáticamente desde alertas de bajo stock",
     })
@@ -193,6 +194,10 @@ function exportarExcelSolicitud(sol) {
 // VISTA COMPRAS / SOLICITUDES (CREAR SOLICITUD + REVISAR Y EMITIR PEDIDO)
 // ============================================================================
 export async function renderVistaCompras(container) {
+  const rolActual = String(state.currentUser?.rol || "").trim().toUpperCase();
+  const esSoloCompras = rolActual === "COMPRAS";
+  const puedeGestionarPedido = esSoloCompras || rolActual === "ADMIN";
+
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
   const areaActual =
     state.activeAreaFilter && state.activeAreaFilter !== "TODAS"
@@ -224,6 +229,11 @@ export async function renderVistaCompras(container) {
     ? solicitudes
         .map((sol) => {
           const dets = sol.solicitudes_compra_detalle || [];
+          const bloqueadoEdicion =
+            sol.estado === "RECIBIDA" ||
+            sol.estado === "CANCELADA" ||
+            !puedeGestionarPedido;
+
           const totalEst = dets.reduce(
             (acc, d) =>
               acc +
@@ -246,14 +256,14 @@ export async function renderVistaCompras(container) {
                 <div class="col-span-2">
                   <input type="number" step="0.01" min="0" data-det-id="${d.id_detalle}" data-campo="cantidad_pedida"
                     value="${d.cantidad_pedida || d.cantidad_solicitada}"
-                    ${sol.estado === "RECIBIDA" ? "disabled" : ""}
-                    class="inp-det-compra w-full text-center font-bold border border-slate-300 rounded-lg px-1.5 py-1 bg-white" />
+                    ${bloqueadoEdicion ? "disabled" : ""}
+                    class="inp-det-compra w-full text-center font-bold border border-slate-300 rounded-lg px-1.5 py-1 bg-white disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
                 <div class="col-span-2">
                   <input type="number" step="0.01" min="0" data-det-id="${d.id_detalle}" data-campo="costo_unitario"
                     value="${d.costo_unitario || 0}"
-                    ${sol.estado === "RECIBIDA" ? "disabled" : ""}
-                    class="inp-det-compra w-full text-right border border-slate-300 rounded-lg px-1.5 py-1 bg-white" />
+                    ${bloqueadoEdicion ? "disabled" : ""}
+                    class="inp-det-compra w-full text-right border border-slate-300 rounded-lg px-1.5 py-1 bg-white disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
                 <div class="col-span-1 text-right font-mono text-[11px] text-emerald-700 font-bold">
                   Rec: ${d.cantidad_recibida || 0}
@@ -285,23 +295,32 @@ export async function renderVistaCompras(container) {
                   <label class="block text-[10px] font-bold text-slate-500 uppercase">Proveedor</label>
                   <input type="text" data-sol-prov="${sol.id_solicitud}" value="${sol.proveedor || ""}"
                     placeholder="Nombre del proveedor"
-                    ${sol.estado === "RECIBIDA" ? "disabled" : ""}
-                    class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold" />
+                    ${bloqueadoEdicion ? "disabled" : ""}
+                    class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold text-slate-500 uppercase">Folio Factura / Nota</label>
                   <input type="text" data-sol-fact="${sol.id_solicitud}" value="${sol.folio_factura || ""}"
                     placeholder="Opcional al pedir o recibir"
-                    class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
+                    ${bloqueadoEdicion ? "disabled" : ""}
+                    class="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
                 <div class="flex items-end gap-2">
                   ${
-                    sol.estado !== "RECIBIDA" && sol.estado !== "CANCELADA"
+                    puedeGestionarPedido &&
+                    sol.estado !== "RECIBIDA" &&
+                    sol.estado !== "CANCELADA"
                       ? `<button type="button" data-sol-pedir="${sol.id_solicitud}"
                           class="btn-emitir-pedido w-full bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold py-2 px-3 rounded-lg cursor-pointer">
                           🛒 Guardar y Marcar En Pedido
                         </button>`
-                      : `<span class="text-xs text-slate-500 italic py-1.5">${sol.proveedor ? `Prov: ${sol.proveedor}` : "Cerrada"}</span>`
+                      : `<span class="text-xs text-slate-500 italic py-1.5">${
+                          sol.proveedor
+                            ? `Prov: ${sol.proveedor}`
+                            : sol.estado === "SOLICITADA"
+                              ? "Pendiente de revisión por Compras"
+                              : "Cerrada"
+                        }</span>`
                   }
                 </div>
               </div>
@@ -317,40 +336,52 @@ export async function renderVistaCompras(container) {
   container.innerHTML = `
     <div class="space-y-6">
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${esSoloCompras ? "" : "border-b border-slate-100 pb-3"}">
           <div>
-            <h2 class="font-bold text-lg text-slate-900">🧾 Solicitudes y Órdenes de Compra — ${ranchoNombre}</h2>
-            <p class="text-xs text-slate-500">Crea solicitudes, revisa/ajusta cantidades y proveedores para pasar a <b>EN_PEDIDO</b>, y luego recepciónalas en Entradas.</p>
+            <h2 class="font-bold text-lg text-slate-900">🧾 Órdenes y Solicitudes de Compra — ${ranchoNombre}</h2>
+            <p class="text-xs text-slate-500">${
+              esSoloCompras
+                ? "Revisa las solicitudes recibidas, asigna proveedor y costos, descarga el Excel o márcalas como <b>EN_PEDIDO</b>."
+                : "Crea solicitudes para que el área de Compras las cotice y emita el pedido."
+            }</p>
           </div>
-          <button type="button" id="btn-gen-sol-faltantes"
-            class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer">
-            🚨 Crear Solicitud desde Faltantes (${areaActual})
-          </button>
-        </div>
-
-        <div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3.5 space-y-3">
-          <div class="text-xs font-bold text-emerald-950">➕ Nueva Solicitud Manual</div>
-          <form id="form-agregar-borrador-compra" class="flex flex-col sm:flex-row gap-2">
-            <input id="inp-compra-buscar" type="text" placeholder="Código de barras o nombre del producto..."
-              class="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold" />
-            <input id="inp-compra-cant" type="number" step="0.01" min="0.01" value="1"
-              class="w-24 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-right" />
-            <button type="submit" class="bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
-              + Agregar
-            </button>
-          </form>
-
-          <div id="lista-borrador-compra" class="space-y-2">${filasBorrador}</div>
-
           ${
-            borradorSolicitudItems.length
-              ? `<button type="button" id="btn-guardar-nueva-solicitud"
-                  class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl cursor-pointer">
-                  ✅ Emitir Solicitud (${borradorSolicitudItems.length} producto(s))
+            !esSoloCompras
+              ? `<button type="button" id="btn-gen-sol-faltantes"
+                  class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer">
+                  🚨 Crear Solicitud desde Faltantes (${areaActual})
                 </button>`
               : ""
           }
         </div>
+
+        ${
+          !esSoloCompras
+            ? `<div class="bg-emerald-50/50 border border-emerald-200 rounded-xl p-3.5 space-y-3">
+                <div class="text-xs font-bold text-emerald-950">➕ Nueva Solicitud Manual</div>
+                <form id="form-agregar-borrador-compra" class="flex flex-col sm:flex-row gap-2">
+                  <input id="inp-compra-buscar" type="text" placeholder="Código de barras o nombre del producto..."
+                    class="flex-1 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold" />
+                  <input id="inp-compra-cant" type="number" step="0.01" min="0.01" value="1"
+                    class="w-24 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-bold text-right" />
+                  <button type="submit" class="bg-slate-900 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2 rounded-xl cursor-pointer">
+                    + Agregar
+                  </button>
+                </form>
+
+                <div id="lista-borrador-compra" class="space-y-2">${filasBorrador}</div>
+
+                ${
+                  borradorSolicitudItems.length
+                    ? `<button type="button" id="btn-guardar-nueva-solicitud"
+                        class="w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold py-2.5 rounded-xl cursor-pointer">
+                        ✅ Emitir Solicitud (${borradorSolicitudItems.length} producto(s))
+                      </button>`
+                    : ""
+                }
+              </div>`
+            : ""
+        }
       </div>
 
       <div class="space-y-4">${tarjetasSolicitudes}</div>
@@ -450,7 +481,9 @@ export async function renderVistaCompras(container) {
           id_rancho: state.activeRanchId,
           area: areaActual,
           solicitado_por:
-            state.currentUser?.nombre || state.currentUser?.id_usuario || "Usuario",
+            state.currentUser?.nombre ||
+            state.currentUser?.id_usuario ||
+            "Usuario",
           estado: "SOLICITADA",
         })
         .select("id_solicitud, folio_solicitud")
@@ -489,6 +522,14 @@ export async function renderVistaCompras(container) {
 
   container.querySelectorAll(".btn-emitir-pedido").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (!puedeGestionarPedido) {
+        mostrarToast(
+          "Solo el rol COMPRAS o ADMIN puede emitir pedidos.",
+          "warning",
+        );
+        return;
+      }
+
       const db = getDb();
       if (!db) return;
       const idSol = Number(btn.dataset.solPedir);
@@ -530,7 +571,9 @@ export async function renderVistaCompras(container) {
           proveedor: prov,
           folio_factura: fact || null,
           revisado_por:
-            state.currentUser?.nombre || state.currentUser?.id_usuario || "Compras",
+            state.currentUser?.nombre ||
+            state.currentUser?.id_usuario ||
+            "Compras",
           fecha_pedido: new Date().toISOString(),
         })
         .eq("id_solicitud", idSol);
@@ -577,7 +620,9 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
       const dets = ped.solicitudes_compra_detalle || [];
       const rowsHtml = dets
         .map((d) => {
-          const objetivo = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
+          const objetivo = Number(
+            d.cantidad_pedida || d.cantidad_solicitada || 0,
+          );
           const yaRec = Number(d.cantidad_recibida || 0);
           const pendiente = Math.max(0, Number((objetivo - yaRec).toFixed(3)));
 
@@ -646,7 +691,6 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
       const nombreProd = btn.dataset.nombre;
       const unidadProd = btn.dataset.unidad || "Pieza";
       const costoProd = Number(btn.dataset.costo || 0);
-      const objetivo = Number(btn.dataset.objetivo || 0);
       const yaRec = Number(btn.dataset.yarec || 0);
 
       const lote = (

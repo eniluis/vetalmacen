@@ -1,6 +1,6 @@
 // js/app.js
 import { RANCH_NAMES, state } from "./config.js?v=14";
-import { renderVistaCompras } from "./compras.js?v=1";
+import { renderVistaCompras } from "./compras.js?v=2";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
@@ -145,8 +145,10 @@ async function mostrarApp(sesion) {
   document.getElementById("pc-user-name").textContent = sesion.nombre;
   document.getElementById("mob-user-name").textContent = sesion.nombre;
 
+  const rolActual = String(sesion.rol || "").trim().toUpperCase();
   const soloEntradas = esRolSoloEntradas(sesion.rol);
-  const esAdmin = String(sesion.rol || "").trim().toUpperCase() === "ADMIN";
+  const esAdmin = rolActual === "ADMIN";
+  const esCompras = rolActual === "COMPRAS";
 
   if (soloEntradas) {
     document
@@ -168,6 +170,16 @@ async function mostrarApp(sesion) {
   document.querySelectorAll(".admin-only").forEach((el) => {
     el.classList.toggle("hidden", !esAdmin);
   });
+
+  // Para el rol COMPRAS: ocultar todo el menú excepto el botón de Compras
+  if (esCompras) {
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.classList.toggle("hidden", btn.dataset.view !== "compras");
+    });
+    document
+      .querySelectorAll(".compras-hide")
+      .forEach((el) => el.classList.add("hidden"));
+  }
 
   const selectorAreaAdmin = document.getElementById("admin-area-switcher");
   if (selectorAreaAdmin) {
@@ -206,7 +218,13 @@ async function mostrarApp(sesion) {
   appHooks.scanner.enableUsbScanner();
 
   await actualizarContadorAlertas();
-  cambiarVista(soloEntradas ? "entradas-lector" : "escaner");
+  if (soloEntradas) {
+    cambiarVista("entradas-lector");
+  } else if (esCompras) {
+    cambiarVista("compras");
+  } else {
+    cambiarVista("escaner");
+  }
 }
 
 async function actualizarContadorAlertas() {
@@ -246,6 +264,11 @@ async function actualizarContadorAlertas() {
 }
 
 async function cambiarVista(vista) {
+  const rolActual = String(state.currentUser?.rol || "").trim().toUpperCase();
+  if (rolActual === "COMPRAS" && vista !== "compras") {
+    vista = "compras";
+  }
+
   state.activeView = vista;
   window.__conteoRapidoActivo = false;
 
@@ -261,9 +284,7 @@ async function cambiarVista(vista) {
   }
 
   const container = document.getElementById("view-container");
-  const esAdmin =
-    state.currentUser &&
-    String(state.currentUser.rol || "").trim().toUpperCase() === "ADMIN";
+  const esAdmin = rolActual === "ADMIN";
 
   if (vista === "entradas-lector") renderVistaEntradasLector(container);
   if (vista === "entradas-faltantes") renderVistaFaltantesEntradas(container);

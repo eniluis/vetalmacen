@@ -12,6 +12,7 @@ const ROLES_PERMITIDOS_ALMACEN = [
   "TECNICO_MNT",
   "SOLICITANTE_MNT",
   "MANTENIMIENTO",
+  "COMPRAS",
 ];
 
 export function esRolSoloEntradas(rol) {
@@ -25,7 +26,7 @@ export function obtenerAreaPorRol(rol) {
   const r = String(rol || "")
     .trim()
     .toUpperCase();
-  if (r === "ENTRADAS" || r === "RECEPCION") return "TODAS";
+  if (r === "ENTRADAS" || r === "RECEPCION" || r === "COMPRAS") return "TODAS";
   if (r === "FARMACIA") return "FARMACIA";
   if (r === "TECNICO_MNT" || r === "SOLICITANTE_MNT" || r === "MANTENIMIENTO") {
     return "MANTENIMIENTO";
