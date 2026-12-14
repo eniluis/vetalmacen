@@ -213,7 +213,8 @@ async function mostrarApp(sesion) {
   document.getElementById("pc-user-name").textContent = sesion.nombre;
   document.getElementById("mob-user-name").textContent = sesion.nombre;
 
-  const soloEntradas = esRolSoloEntradas(sesion.rol);
+ const soloEntradas = esRolSoloEntradas(sesion.rol);
+  const esAdmin = String(sesion.rol || "").trim().toUpperCase() === "ADMIN";
 
   if (soloEntradas) {
     document
@@ -229,6 +230,27 @@ async function mostrarApp(sesion) {
     document
       .querySelectorAll(".entradas-hide")
       .forEach((el) => el.classList.remove("hidden"));
+  }
+
+  // Asegurar que .admin-only SOLO sea visible si el rol es ADMIN
+  document.querySelectorAll(".admin-only").forEach((el) => {
+    el.classList.toggle("hidden", !esAdmin);
+  });
+
+  const selectorAreaAdmin = document.getElementById("admin-area-switcher");
+  if (selectorAreaAdmin) {
+    selectorAreaAdmin.classList.toggle("hidden", !esAdmin);
+    if (esAdmin) {
+      const selectArea = document.getElementById("select-admin-area");
+      selectArea.value = state.activeAreaFilter;
+      selectArea.onchange = async () => {
+        state.activeAreaFilter = selectArea.value;
+        state.selectedProduct = null;
+        actualizarBadgesCabecera();
+        await actualizarContadorAlertas();
+        cambiarVista(state.activeView);
+      };
+    }
   }
 
   if (sesion.rol === "ADMIN") {
@@ -903,7 +925,8 @@ async function renderVistaFaltantesEntradas(container) {
           .map((p) => {
             const maxNum = Number(p.stock_maximo || 0);
             const pedirNum = Number(p.cantidad_pedir || 0);
-            const areaProd = p.area || (areaSel !== "TODAS" ? areaSel : "FARMACIA");
+            const areaProd =
+              p.area || (areaSel !== "TODAS" ? areaSel : "FARMACIA");
             return `
               <div class="p-4 border border-red-200 bg-red-50/50 rounded-xl flex items-center justify-between gap-3">
                 <div>
@@ -936,7 +959,7 @@ async function renderVistaFaltantesEntradas(container) {
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h2 class="font-bold text-lg text-slate-800">🚨 Faltantes por Surtir — ${ranchoNombre}</h2>
-            <p class="text-xs text-slate-500">${areaNombre} • Filtra por rancho o área y selecciona un producto para registrar su entrada.</p>
+            <p class="text-xs text-slate-500">${areaNombre} • Filtra por rancho o área, descarga el pedido en Excel o registra su entrada.</p>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             <select id="filtro-faltantes-ent-rancho" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
@@ -945,10 +968,29 @@ async function renderVistaFaltantesEntradas(container) {
             <select id="filtro-faltantes-ent-area" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
               ${opcionesArea}
             </select>
+            ${
+              bajoStock.length
+                ? `<button type="button" id="btn-excel-faltantes-entradas"
+                    class="inline-flex items-center justify-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl cursor-pointer">
+                    📊 Excel Pedido (${bajoStock.length})
+                  </button>`
+                : ""
+            }
           </div>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlTarjetas}</div>
       </div>`;
+
+    document
+      .getElementById("btn-excel-faltantes-entradas")
+      ?.addEventListener("click", () => {
+        exportarExcelFaltantesCompras({
+          bajoStock,
+          ranchoNombre,
+          areaNombre,
+          ranchoCode: ranchoSel,
+        });
+      });
 
     document
       .getElementById("filtro-faltantes-ent-rancho")
@@ -995,6 +1037,7 @@ async function renderVistaFaltantesEntradas(container) {
     container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error: ${err.message}</div>`;
   }
 }
+
 async function renderVistaMisEntradas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando tus entradas registradas...</p>`;
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
@@ -1326,6 +1369,266 @@ function descargarExcelEstilizado({ nombreArchivo, hojas }) {
   }
 
   window.XLSX.writeFile(wb, nombreArchivo);
+}
+
+function exportarExcelFaltantesCompras({
+  bajoStock,
+  ranchoNombre,
+  areaNombre,
+  ranchoCode,
+}) {
+  if (!window.XLSX) {
+    mostrarToast(
+      "La librería de Excel aún está cargando, intenta de nuevo.",
+      "warning",
+    );
+    return;
+  }
+  if (!bajoStock || !bajoStock.length) {
+    mostrarToast("No hay productos faltantes para exportar.", "info");
+    return;
+  }
+
+  const wb = window.XLSX.utils.book_new();
+  const fechaStr = new Date().toLocaleString("es-MX", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  const encabezados = [
+    "#",
+    "Área",
+    "Código",
+    "Producto",
+    "Principio Activo / Detalle",
+    "Unidad",
+    "Existencia Actual",
+    "Stock Mínimo",
+    "Stock Máximo",
+    "CANTIDAD A PEDIR",
+    "Costo Unit. Est.",
+    "Importe Est.",
+  ];
+
+  let totalUnidadesPedir = 0;
+  let totalImporteEstimado = 0;
+
+  const filasDatos = bajoStock.map((p, idx) => {
+    const actual = Number(p.stock_total || 0);
+    const min = Number(p.stock_minimo || 0);
+    const max = Number(p.stock_maximo || 0);
+    const pedir =
+      Number(p.cantidad_pedir || 0) > 0
+        ? Number(p.cantidad_pedir)
+        : max > 0
+          ? Math.max(0, Number((max - actual).toFixed(3)))
+          : Math.max(1, Number((min - actual).toFixed(3)));
+
+    const costo = Number(p.costo_unitario || 0);
+    const importe = Number((pedir * costo).toFixed(2));
+
+    totalUnidadesPedir += pedir;
+    totalImporteEstimado += importe;
+
+    return [
+      idx + 1,
+      p.area || "FARMACIA",
+      p.codigo_barras || "",
+      p.nombre || "",
+      p.principio_activo || "-",
+      p.unidad_medida || "Pieza",
+      actual,
+      min,
+      max > 0 ? max : "-",
+      pedir,
+      costo > 0 ? costo : 0,
+      importe > 0 ? importe : 0,
+    ];
+  });
+
+  const wsData = [
+    [`ORDEN DE REPOSICIÓN Y FALTANTES — ${ranchoNombre.toUpperCase()}`],
+    [
+      `Área: ${areaNombre}  •  Fecha: ${fechaStr}  •  Solicita: ${state.currentUser?.nombre || "Almacén"}`,
+    ],
+    [],
+    encabezados,
+    ...filasDatos,
+    [
+      "",
+      "",
+      "",
+      `TOTAL PARTIDAS A ENCARGAR: ${bajoStock.length}`,
+      "",
+      "",
+      "",
+      "",
+      "",
+      Number(totalUnidadesPedir.toFixed(2)),
+      "",
+      Number(totalImporteEstimado.toFixed(2)),
+    ],
+  ];
+
+  const ws = window.XLSX.utils.aoa_to_sheet(wsData);
+  const totalCols = encabezados.length;
+  const filaHeader = 3;
+  const filaTotales = wsData.length - 1;
+
+  ws["!merges"] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: totalCols - 1 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: totalCols - 1 } },
+  ];
+
+  for (let c = 0; c < totalCols; c++) {
+    const refTit = window.XLSX.utils.encode_cell({ r: 0, c });
+    const refSub = window.XLSX.utils.encode_cell({ r: 1, c });
+    if (ws[refTit]) {
+      ws[refTit].s = {
+        font: { bold: true, sz: 14, color: { rgb: "FFFFFF" } },
+        fill: { fgColor: { rgb: "064E3B" } },
+        alignment: { vertical: "center", horizontal: "left" },
+      };
+    }
+    if (ws[refSub]) {
+      ws[refSub].s = {
+        font: { italic: true, sz: 10, color: { rgb: "065F46" } },
+        fill: { fgColor: { rgb: "ECFDF5" } },
+        alignment: { vertical: "center", horizontal: "left" },
+      };
+    }
+  }
+
+  for (let c = 0; c < totalCols; c++) {
+    const ref = window.XLSX.utils.encode_cell({ r: filaHeader, c });
+    if (ws[ref]) {
+      ws[ref].s = {
+        font: { bold: true, sz: 10, color: { rgb: "FFFFFF" } },
+        fill: { fgColor: { rgb: c === 9 ? "047857" : "0F172A" } },
+        alignment: { vertical: "center", horizontal: "center", wrapText: true },
+        border: {
+          top: { style: "thin", color: { rgb: "0F172A" } },
+          bottom: { style: "medium", color: { rgb: "059669" } },
+          left: { style: "thin", color: { rgb: "334155" } },
+          right: { style: "thin", color: { rgb: "334155" } },
+        },
+      };
+    }
+  }
+
+  for (let r = filaHeader + 1; r < filaTotales; r++) {
+    const esPar = (r - filaHeader) % 2 === 0;
+    const stockActual = Number(wsData[r][6] || 0);
+    const agotado = stockActual <= 0;
+
+    for (let c = 0; c < totalCols; c++) {
+      const ref = window.XLSX.utils.encode_cell({ r, c });
+      if (!ws[ref]) ws[ref] = { t: "s", v: "" };
+
+      const esColumnaPedir = c === 9;
+      const esColumnaActual = c === 6;
+      const esNumero = typeof wsData[r][c] === "number";
+
+      ws[ref].s = {
+        font: {
+          sz: 10,
+          bold: esColumnaPedir || (esColumnaActual && agotado),
+          color: {
+            rgb: esColumnaPedir
+              ? "065F46"
+              : esColumnaActual && agotado
+                ? "B91C1C"
+                : "1E293B",
+          },
+        },
+        fill: {
+          fgColor: {
+            rgb: esColumnaPedir
+              ? "D1FAE5"
+              : esColumnaActual && agotado
+                ? "FEE2E2"
+                : esPar
+                  ? "F8FAFC"
+                  : "FFFFFF",
+          },
+        },
+        alignment: {
+          vertical: "center",
+          horizontal:
+            c === 0 || c === 1 || c === 5
+              ? "center"
+              : esNumero
+                ? "right"
+                : "left",
+        },
+        border: {
+          top: { style: "thin", color: { rgb: "E2E8F0" } },
+          bottom: { style: "thin", color: { rgb: "E2E8F0" } },
+          left: { style: "thin", color: { rgb: "E2E8F0" } },
+          right: { style: "thin", color: { rgb: "E2E8F0" } },
+        },
+      };
+
+      if ((c === 10 || c === 11) && typeof wsData[r][c] === "number") {
+        ws[ref].z = "$#,##0.00";
+      }
+    }
+  }
+
+  for (let c = 0; c < totalCols; c++) {
+    const ref = window.XLSX.utils.encode_cell({ r: filaTotales, c });
+    if (!ws[ref]) ws[ref] = { t: "s", v: "" };
+    ws[ref].s = {
+      font: { bold: true, sz: 11, color: { rgb: "0F172A" } },
+      fill: { fgColor: { rgb: "E2E8F0" } },
+      alignment: {
+        vertical: "center",
+        horizontal: typeof wsData[filaTotales][c] === "number" ? "right" : "left",
+      },
+      border: {
+        top: { style: "medium", color: { rgb: "0F172A" } },
+        bottom: { style: "double", color: { rgb: "0F172A" } },
+      },
+    };
+    if (c === 11) {
+      ws[ref].z = "$#,##0.00";
+    }
+  }
+
+  ws["!cols"] = [
+    { wch: 5 },
+    { wch: 15 },
+    { wch: 16 },
+    { wch: 36 },
+    { wch: 28 },
+    { wch: 16 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 14 },
+    { wch: 18 },
+    { wch: 15 },
+    { wch: 16 },
+  ];
+
+  ws["!rows"] = [];
+  ws["!rows"][0] = { hpt: 30 };
+  ws["!rows"][1] = { hpt: 20 };
+  ws["!rows"][filaHeader] = { hpt: 28 };
+  ws["!rows"][filaTotales] = { hpt: 24 };
+
+  window.XLSX.utils.book_append_sheet(wb, ws, "Orden_Reorden");
+  const fechaArchivo = new Date().toISOString().slice(0, 10);
+  window.XLSX.writeFile(
+    wb,
+    `Pedido_Faltantes_${ranchoCode}_${fechaArchivo}.xlsx`,
+  );
+  mostrarToast(
+    `Excel generado con ${bajoStock.length} productos a encargar.`,
+    "success",
+  );
 }
 
 // ============================================================================
@@ -3449,7 +3752,7 @@ async function renderVistaKardex(container) {
 }
 
 // ============================================================================
-// VISTA 5: ALERTAS DE BAJO STOCK Y CADUCIDADES (OPCIÓN B: REPOSICIÓN AL MÁXIMO)
+// VISTA 5: ALERTAS DE BAJO STOCK Y CADUCIDADES (DESCARGA EXCEL DE PEDIDO)
 // ============================================================================
 async function renderVistaAlertas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades...</p>`;
@@ -3460,23 +3763,6 @@ async function renderVistaAlertas(container) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
   const areaNombre =
     AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
-
-  const lineasWhatsapp = [
-    `*REPORTE DE FALTANTES - VETALMACÉN (${areaNombre.toUpperCase()})*`,
-    `*Rancho:* ${ranchoNombre}`,
-    `*Fecha:* ${new Date().toLocaleDateString("es-MX")}`,
-    `---------------------------`,
-    ...bajoStock.map((p) => {
-      const maxTxt =
-        Number(p.stock_maximo || 0) > 0 ? ` / Máx: ${p.stock_maximo}` : "";
-      const pedirTxt =
-        Number(p.cantidad_pedir || 0) > 0
-          ? ` → *PEDIR: ${p.cantidad_pedir} ${p.unidad_medida}*`
-          : "";
-      return `• *${p.nombre}* (${p.codigo_barras}): Quedan *${p.stock_total}* ${p.unidad_medida} (Mín: ${p.stock_minimo}${maxTxt})${pedirTxt}`;
-    }),
-  ];
-  const urlWhatsappMasivo = `https://wa.me/${COMPRAS_WHATSAPP.phone}?text=${encodeURIComponent(lineasWhatsapp.join("\n"))}`;
 
   const htmlBajoStock = bajoStock.length
     ? bajoStock
@@ -3550,10 +3836,10 @@ async function renderVistaAlertas(container) {
           </div>
           ${
             bajoStock.length
-              ? `<a href="${urlWhatsappMasivo}" target="_blank" rel="noopener"
-                  class="inline-flex items-center justify-center gap-2 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl">
-                  📲 Enviar lista completa a ${COMPRAS_WHATSAPP.nombre}
-                </a>`
+              ? `<button type="button" id="btn-descargar-excel-faltantes"
+                  class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                  📊 Descargar Excel de Pedido (${bajoStock.length})
+                </button>`
               : ""
           }
         </div>
@@ -3569,6 +3855,17 @@ async function renderVistaAlertas(container) {
       </div>
     </div>
   `;
+
+  document
+    .getElementById("btn-descargar-excel-faltantes")
+    ?.addEventListener("click", () => {
+      exportarExcelFaltantesCompras({
+        bajoStock,
+        ranchoNombre,
+        areaNombre,
+        ranchoCode: state.activeRanchId,
+      });
+    });
 
   container.querySelectorAll(".btn-ir-producto").forEach((btn) => {
     btn.addEventListener("click", () =>
