@@ -1,0 +1,1422 @@
+// js/vistas-admin.js
+import {
+  RANCH_NAMES,
+  AREA_NAMES,
+  COMPRAS_WHATSAPP,
+  CATEGORIAS_ALMACEN,
+  state,
+} from "./config.js?v=14";
+import {
+  cargarColaOffline,
+  buscarProductoPorCodigo,
+  ajustarStockLoteAdmin,
+  actualizarProductoCatalogo,
+  obtenerExistenciasRancho,
+  obtenerHistorialKardex,
+  obtenerAlertasRancho,
+  obtenerMovimientosPendientes,
+  marcarMovimientosExportados,
+  obtenerResumenGlobalRanchos,
+} from "./inventory.js?v=15";
+import { mostrarToast } from "./ui.js?v=13";
+import {
+  appHooks,
+  imprimirEtiquetaCodigo,
+  formatoMoneda,
+  generarUrlWhatsappReorden,
+  descargarExcelEstilizado,
+  exportarExcelFaltantesCompras,
+} from "./helpers.js?v=1";
+import { CORRALES_VACUNAS } from "./escaner-vale.js?v=1";
+
+// ============================================================================
+// EXISTENCIAS + MODO CONTEO RÁPIDO GUIADO POR ESCÁNER
+// ============================================================================
+export async function renderVistaExistencias(container) {
+  window.__conteoRapidoActivo = false;
+  container.innerHTML = `<p class="text-slate-500 text-sm">Cargando inventario...</p>`;
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
+  const esAdmin =
+    state.currentUser &&
+    String(state.currentUser.rol || "").trim().toUpperCase() === "ADMIN";
+
+  try {
+    const lotes = await obtenerExistenciasRancho(
+      state.activeRanchId,
+      state.activeAreaFilter,
+    );
+
+    if (!lotes.length) {
+      container.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-slate-400">No hay existencias registradas en ${ranchoNombre} (${areaNombre}).</div>`;
+      return;
+    }
+
+    const hoy = new Date();
+    const filas = lotes
+      .map((l) => {
+        const prod = l.productos_almacen || {};
+        const nombreEscapado = (prod.nombre || "").replace(/"/g, '"');
+        let badgeCaducidad = `<span class="text-slate-500">${l.fecha_caducidad || "Sin caducidad"}</span>`;
+        if (l.fecha_caducidad) {
+          const dias = Math.ceil(
+            (new Date(l.fecha_caducidad) - hoy) / (1000 * 60 * 60 * 24),
+          );
+          if (dias < 0) {
+            badgeCaducidad = `<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded font-semibold">Vencido (${l.fecha_caducidad})</span>`;
+          } else if (dias <= 30) {
+            badgeCaducidad = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-semibold">Próx. (${l.fecha_caducidad})</span>`;
+          }
+        }
+
+        const badgeArea =
+          state.activeAreaFilter === "TODAS"
+            ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${l.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : l.area === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"} mr-1">${l.area || "FARMACIA"}</span>`
+            : "";
+
+        const btnAdminHtml = esAdmin
+          ? `
+              <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${l.area || "FARMACIA"}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
+                class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
+                ⚖️ Ajustar
+              </button>
+              <button type="button" data-code="${l.codigo_barras}"
+                class="btn-editar-prod text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-2 py-1 rounded-lg font-semibold">
+                ✏️ Editar
+              </button>
+            `
+          : "";
+
+        return `
+            <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}">
+              <td class="py-3 px-4 font-mono text-xs">${l.codigo_barras}</td>
+              <td class="py-3 px-4">
+                <div class="font-semibold text-slate-800">${badgeArea}${prod.nombre || ""}</div>
+                <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
+              </td>
+              <td class="py-3 px-4 text-xs">${l.numero_lote}</td>
+              <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
+              <td class="py-3 px-4 font-bold text-emerald-700">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
+              <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
+                  class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
+                  🖨️ Etiqueta
+                </button>
+                ${btnAdminHtml}
+              </td>
+            </tr>
+          `;
+      })
+      .join("");
+
+    const categoriasFiltro = CATEGORIAS_ALMACEN.filter(
+      (c) =>
+        state.activeAreaFilter === "TODAS" || c.area === state.activeAreaFilter,
+    );
+
+    const opcionesFiltroCat = [
+      `<option value="TODAS">Todas las categorías</option>`,
+      ...categoriasFiltro.map(
+        (c) => `<option value="${c.code}">${c.label}</option>`,
+      ),
+    ].join("");
+
+    container.innerHTML = `
+        <div id="admin-edit-box" class="mb-4"></div>
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+                <h2 class="font-bold text-slate-800">Existencias por Lote — ${ranchoNombre}</h2>
+                <span class="text-xs text-slate-500">${areaNombre} • ${lotes.length} lotes activos</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btn-iniciar-conteo-rapido" class="bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold px-3.5 py-1.5 rounded-xl">
+                    📋 Conteo Rápido (Escáner)
+                </button>
+                <input id="filtro-existencias-txt" type="text" placeholder="Buscar producto, lote o anaquel..."
+                    class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none" />
+                <select id="filtro-existencias-cat" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs">
+                    ${opcionesFiltroCat}
+                </select>
+            </div>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-sm">
+              <thead class="bg-slate-50 text-xs uppercase text-slate-500">
+                <tr>
+                  <th class="py-3 px-4">Código</th>
+                  <th class="py-3 px-4">Producto / Ubicación</th>
+                  <th class="py-3 px-4">Lote</th>
+                  <th class="py-3 px-4">Caducidad</th>
+                  <th class="py-3 px-4">Existencia</th>
+                  <th class="py-3 px-4 text-right">Acciones</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-existencias">${filas}</tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+    document
+      .getElementById("btn-iniciar-conteo-rapido")
+      .addEventListener("click", () => {
+        renderModoConteoRapido(container, lotes);
+      });
+
+    const filtrarTabla = () => {
+      const q = document
+        .getElementById("filtro-existencias-txt")
+        .value.toLowerCase()
+        .trim();
+      const cat = document.getElementById("filtro-existencias-cat").value;
+      document.querySelectorAll("#tbody-existencias tr").forEach((tr) => {
+        const matchTxt = tr.textContent.toLowerCase().includes(q);
+        const matchCat = cat === "TODAS" || tr.dataset.cat === cat;
+        tr.style.display = matchTxt && matchCat ? "" : "none";
+      });
+    };
+    document
+      .getElementById("filtro-existencias-txt")
+      .addEventListener("input", filtrarTabla);
+    document
+      .getElementById("filtro-existencias-cat")
+      .addEventListener("change", filtrarTabla);
+
+    container.querySelectorAll(".btn-print-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sub = [
+          btn.dataset.lote ? `Lote: ${btn.dataset.lote}` : "",
+          btn.dataset.cad ? `Cad: ${btn.dataset.cad}` : "",
+        ]
+          .filter(Boolean)
+          .join(" • ");
+        imprimirEtiquetaCodigo(btn.dataset.code, btn.dataset.nombre, sub);
+      });
+    });
+
+    if (esAdmin) {
+      container.querySelectorAll(".btn-ajustar-lote").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const actual = btn.dataset.actual;
+          const nuevaStr = prompt(
+            `AJUSTE FÍSICO ADMIN\nProducto: ${btn.dataset.nombre}\nExistencia en sistema: ${actual}\n\nEscribe la cantidad física real:`,
+            actual,
+          );
+          if (nuevaStr === null || nuevaStr.trim() === "") return;
+
+          const nuevaNum = Number(nuevaStr);
+          if (isNaN(nuevaNum) || nuevaNum < 0) {
+            mostrarToast("Cantidad inválida.", "error");
+            return;
+          }
+
+          const motivo = prompt(
+            "Motivo del ajuste (ej. Conteo físico mensual / Frasco roto):",
+            "Conteo físico",
+          );
+          try {
+            await ajustarStockLoteAdmin({
+              id_lote_interno: btn.dataset.loteId,
+              codigo_barras: btn.dataset.code,
+              id_rancho: state.activeRanchId,
+              area: btn.dataset.area || "FARMACIA",
+              existencia_anterior: actual,
+              existencia_nueva: nuevaNum,
+              motivo: motivo || "Conteo físico",
+              id_usuario: state.currentUser.id_usuario,
+            });
+            mostrarToast(
+              "Inventario ajustado y registrado en Kardex.",
+              "success",
+            );
+            await appHooks.actualizarContadorAlertas();
+            renderVistaExistencias(container);
+          } catch (err) {
+            mostrarToast(err.message, "error");
+          }
+        });
+      });
+
+      container.querySelectorAll(".btn-editar-prod").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const prod = await buscarProductoPorCodigo(
+            btn.dataset.code,
+            state.activeRanchId,
+            "TODAS",
+          );
+          if (!prod) return;
+
+          const editBox = document.getElementById("admin-edit-box");
+          editBox.innerHTML = `
+            <form id="form-admin-edit-prod" class="bg-amber-50 border border-amber-300 p-4 rounded-2xl space-y-3">
+              <div class="flex justify-between items-center">
+                <h3 class="font-bold text-sm text-amber-950">✏️ Editar Ficha de Catálogo (${prod.codigo_barras})</h3>
+                <button type="button" id="btn-cancel-edit" class="text-xs text-slate-600 hover:underline">Cerrar</button>
+              </div>
+              <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nombre Comercial</label>
+                  <input id="edit-nombre" type="text" required value="${prod.nombre}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Principio Activo</label>
+                  <input id="edit-principio" type="text" value="${prod.principio_activo || ""}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Categoría</label>
+                  <select id="edit-cat" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs">
+                    ${CATEGORIAS_ALMACEN.map((c) => `<option value="${c.code}" ${prod.categoria === c.code ? "selected" : ""}>${c.label}</option>`).join("")}
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Stock Mínimo (${prod.unidad_medida})</label>
+                  <input id="edit-min" type="number" step="0.01" min="0" value="${prod.stock_minimo}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Stock Máximo (${prod.unidad_medida})</label>
+                  <input id="edit-max" type="number" step="0.01" min="0" value="${prod.stock_maximo || 0}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-semibold text-slate-600 mb-1">Costo Unitario ($)</label>
+                  <input id="edit-costo" type="number" step="0.01" min="0" value="${prod.costo_unitario || 0}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
+                </div>
+              </div>
+              <button type="submit" class="bg-slate-900 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-xl">
+                Guardar Cambios en Catálogo
+              </button>
+            </form>
+          `;
+
+          document.getElementById("btn-cancel-edit").onclick = () =>
+            (editBox.innerHTML = "");
+          document.getElementById("form-admin-edit-prod").onsubmit = async (
+            ev,
+          ) => {
+            ev.preventDefault();
+            try {
+              await actualizarProductoCatalogo(prod.codigo_barras, {
+                nombre: document.getElementById("edit-nombre").value.trim(),
+                principio_activo: document
+                  .getElementById("edit-principio")
+                  .value.trim(),
+                categoria: document.getElementById("edit-cat").value,
+                unidad_medida: prod.unidad_medida,
+                stock_minimo: document.getElementById("edit-min").value,
+                stock_maximo: document.getElementById("edit-max").value,
+                costo_unitario: document.getElementById("edit-costo").value,
+              });
+              mostrarToast("Producto actualizado correctamente.", "success");
+              await appHooks.actualizarContadorAlertas();
+              renderVistaExistencias(container);
+            } catch (err) {
+              mostrarToast(err.message, "error");
+            }
+          };
+        });
+      });
+    }
+  } catch (err) {
+    container.innerHTML = `<div class="bg-red-50 border border-red-200 text-red-700 p-4 rounded-xl text-sm">Error al cargar existencias: ${err.message}</div>`;
+  }
+}
+
+function renderModoConteoRapido(container, lotesRancho) {
+  window.__conteoRapidoActivo = true;
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const esAdmin =
+    state.currentUser &&
+    String(state.currentUser.rol || "").trim().toUpperCase() === "ADMIN";
+
+  const conteoMap = new Map(
+    lotesRancho.map((l) => [
+      l.id_lote_interno,
+      {
+        ...l,
+        fisico: null,
+      },
+    ]),
+  );
+
+  const pintarTablaConteo = () => {
+    const tbody = document.getElementById("tbody-conteo-rapido");
+    if (!tbody) return;
+
+    let contados = 0;
+    let conDiferencia = 0;
+
+    const filasHtml = Array.from(conteoMap.values())
+      .map((item) => {
+        const prod = item.productos_almacen || {};
+        const sis = Number(item.existencia_actual);
+        const fis = item.fisico;
+        const fueContado = fis !== null;
+        if (fueContado) contados++;
+
+        const diff = fueContado ? fis - sis : 0;
+        if (fueContado && diff !== 0) conDiferencia++;
+
+        let badgeDiff = `<span class="text-slate-400 text-[11px]">Pendiente</span>`;
+        if (fueContado) {
+          if (diff === 0)
+            badgeDiff = `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">✓ Cuadrado</span>`;
+          else if (diff > 0)
+            badgeDiff = `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold text-[11px]">+${diff} sobrante</span>`;
+          else
+            badgeDiff = `<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded font-bold text-[11px]">${diff} faltante</span>`;
+        }
+
+        return `
+          <tr class="border-b border-slate-100 ${fueContado ? "bg-emerald-50/30" : ""} text-xs">
+            <td class="py-2.5 px-3 font-mono">${item.codigo_barras}</td>
+            <td class="py-2.5 px-3">
+              <div class="font-bold text-slate-800">${prod.nombre || ""}</div>
+              <div class="text-[11px] text-slate-400">Lote: ${item.numero_lote} ${item.ubicacion_anaquel ? `• ${item.ubicacion_anaquel}` : ""}</div>
+            </td>
+            <td class="py-2.5 px-3 text-center font-semibold text-slate-700">${sis}</td>
+            <td class="py-2.5 px-3 text-center">
+              <input type="number" step="0.01" min="0" data-lote-id="${item.id_lote_interno}"
+                value="${fueContado ? fis : ""}" placeholder="0"
+                class="input-fisico-conteo w-20 text-center rounded-lg border ${fueContado ? "border-emerald-500 font-bold" : "border-slate-300"} px-2 py-1 text-xs" />
+            </td>
+            <td class="py-2.5 px-3 text-center">${badgeDiff}</td>
+          </tr>`;
+      })
+      .join("");
+
+    tbody.innerHTML = filasHtml;
+    document.getElementById("resumen-conteo-progreso").textContent =
+      `${contados} de ${conteoMap.size} lotes contados • ${conDiferencia} con diferencia`;
+
+    const btnAplicar = document.getElementById("btn-aplicar-ajustes-conteo");
+    if (btnAplicar) {
+      btnAplicar.disabled = conDiferencia === 0;
+      btnAplicar.textContent = `⚖️ Aplicar ${conDiferencia} Ajuste(s) al Inventario`;
+    }
+
+    tbody.querySelectorAll(".input-fisico-conteo").forEach((inp) => {
+      inp.addEventListener("change", (e) => {
+        const id = Number(e.target.dataset.loteId);
+        const val = e.target.value.trim();
+        const reg = conteoMap.get(id);
+        if (reg) {
+          reg.fisico = val === "" ? null : Number(val);
+          pintarTablaConteo();
+        }
+      });
+    });
+  };
+
+  window.__registrarEscaneoConteo = async (codigo) => {
+    const coincidencias = Array.from(conteoMap.values()).filter(
+      (l) => l.codigo_barras === codigo.trim(),
+    );
+    if (!coincidencias.length) {
+      mostrarToast(
+        `El código ${codigo} no tiene lotes activos en ${ranchoNombre}.`,
+        "warning",
+      );
+      return;
+    }
+
+    const target = coincidencias[0];
+    target.fisico = (target.fisico === null ? 0 : target.fisico) + 1;
+    const prod = target.productos_almacen || {};
+    mostrarToast(
+      `+1 ${prod.nombre || codigo} (Lote ${target.numero_lote}) → Físico: ${target.fisico}`,
+      "success",
+    );
+    pintarTablaConteo();
+  };
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      <div class="bg-slate-900 text-white p-5 rounded-2xl shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="bg-amber-400 text-slate-950 text-[10px] font-extrabold px-2 py-0.5 rounded-full uppercase">Escáner Activo</span>
+            <h2 class="font-bold text-lg">📋 Conteo Rápido de Inventario Físico — ${ranchoNombre}</h2>
+          </div>
+          <p class="text-xs text-slate-300 mt-1">Pistolea cada frasco o caja para sumar +1 automático, o escribe la cantidad física directa en la tabla.</p>
+          <div id="resumen-conteo-progreso" class="text-xs text-emerald-400 font-semibold mt-2"></div>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button type="button" id="btn-cam-conteo" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl">
+            📷 Cámara
+          </button>
+          ${
+            esAdmin
+              ? `<button type="button" id="btn-aplicar-ajustes-conteo" disabled class="bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-bold px-4 py-2.5 rounded-xl">
+                  ⚖️ Aplicar 0 Ajuste(s) al Inventario
+                 </button>`
+              : ""
+          }
+          <button type="button" id="btn-salir-conteo" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl">
+            Salir del Conteo
+          </button>
+        </div>
+      </div>
+
+      <div id="reader-conteo" class="hidden w-full max-w-md mx-auto overflow-hidden rounded-xl bg-slate-900"></div>
+
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+              <tr>
+                <th class="py-3 px-3">Código</th>
+                <th class="py-3 px-3">Producto / Lote</th>
+                <th class="py-3 px-3 text-center">Sistema</th>
+                <th class="py-3 px-3 text-center">Conteo Físico</th>
+                <th class="py-3 px-3 text-center">Diferencia</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-conteo-rapido"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  pintarTablaConteo();
+
+  const btnCamConteo = document.getElementById("btn-cam-conteo");
+  btnCamConteo.addEventListener("click", async () => {
+    const box = document.getElementById("reader-conteo");
+    const scanner = appHooks.scanner;
+    if (scanner && scanner.isCameraRunning) {
+      await scanner.stopCamera();
+      box.classList.add("hidden");
+      btnCamConteo.textContent = "📷 Cámara";
+    } else if (scanner) {
+      try {
+        box.classList.remove("hidden");
+        await scanner.startCamera("reader-conteo");
+        btnCamConteo.textContent = "Detener Cámara";
+      } catch (err) {
+        mostrarToast(err.message, "error");
+      }
+    }
+  });
+
+  document
+    .getElementById("btn-salir-conteo")
+    .addEventListener("click", async () => {
+      window.__conteoRapidoActivo = false;
+      const scanner = appHooks.scanner;
+      if (scanner && scanner.isCameraRunning) await scanner.stopCamera();
+      renderVistaExistencias(container);
+    });
+
+  const btnAplicar = document.getElementById("btn-aplicar-ajustes-conteo");
+  if (btnAplicar) {
+    btnAplicar.addEventListener("click", async () => {
+      const pendientesAjuste = Array.from(conteoMap.values()).filter(
+        (item) =>
+          item.fisico !== null &&
+          Number(item.fisico) !== Number(item.existencia_actual),
+      );
+      if (!pendientesAjuste.length) return;
+
+      if (
+        !confirm(
+          `¿Confirmas aplicar ${pendientesAjuste.length} ajuste(s) físico(s) al inventario y registrarlos en Kardex?`,
+        )
+      ) {
+        return;
+      }
+
+      btnAplicar.disabled = true;
+      btnAplicar.textContent = "Aplicando ajustes...";
+
+      for (const item of pendientesAjuste) {
+        await ajustarStockLoteAdmin({
+          id_lote_interno: item.id_lote_interno,
+          codigo_barras: item.codigo_barras,
+          id_rancho: state.activeRanchId,
+          area: item.area || "FARMACIA",
+          existencia_anterior: item.existencia_actual,
+          existencia_nueva: item.fisico,
+          motivo: "Conteo rápido con escáner",
+          id_usuario: state.currentUser.id_usuario,
+        });
+      }
+
+      window.__conteoRapidoActivo = false;
+      const scanner = appHooks.scanner;
+      if (scanner && scanner.isCameraRunning) await scanner.stopCamera();
+      mostrarToast(
+        `Se aplicaron ${pendientesAjuste.length} ajuste(s) correctamente.`,
+        "success",
+      );
+      await appHooks.actualizarContadorAlertas();
+      renderVistaExistencias(container);
+    });
+  }
+}
+
+// ============================================================================
+// KARDEX / HISTORIAL DE MOVIMIENTOS Y AUDITORÍA
+// ============================================================================
+export async function renderVistaKardex(container) {
+  container.innerHTML = `<p class="text-slate-500 text-sm">Cargando historial de movimientos...</p>`;
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
+
+  try {
+    const movs = await obtenerHistorialKardex(
+      state.activeRanchId,
+      150,
+      state.activeAreaFilter,
+    );
+
+    const badgeTipo = (t) => {
+      if (t === "ENTRADA")
+        return `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">ENTRADA</span>`;
+      if (t === "SALIDA")
+        return `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold text-[11px]">SALIDA</span>`;
+      if (t === "MERMA")
+        return `<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded font-bold text-[11px]">MERMA</span>`;
+      return `<span class="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold text-[11px]">${t}</span>`;
+    };
+
+    const filas = movs
+      .map((m) => {
+        const prod = m.productos_almacen || {};
+        const lote = m.inventario_lotes || {};
+        const valorMov =
+          Number(m.cantidad || 0) * Number(prod.costo_unitario || 0);
+        const fechaFmt = new Date(m.fecha_movimiento).toLocaleString("es-MX", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+
+        return `
+          <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs" data-tipo="${m.tipo_movimiento}">
+            <td class="py-3 px-4 whitespace-nowrap text-slate-500">${fechaFmt}</td>
+            <td class="py-3 px-4">${badgeTipo(m.tipo_movimiento)}</td>
+            <td class="py-3 px-4">
+              <div class="font-semibold text-slate-800">${prod.nombre || m.codigo_barras}</div>
+              <div class="text-[11px] text-slate-400">Lote: ${lote.numero_lote || "N/A"} ${state.activeAreaFilter === "TODAS" ? `• ${m.area || "FARMACIA"}` : ""}</div>
+            </td>
+            <td class="py-3 px-4 font-bold text-slate-900">${m.cantidad} ${prod.unidad_medida || ""}</td>
+            <td class="py-3 px-4 text-slate-600">${valorMov > 0 ? formatoMoneda(valorMov) : "-"}</td>
+            <td class="py-3 px-4 text-slate-600">${m.motivo_destino || "-"}</td>
+            <td class="py-3 px-4 font-mono text-[11px] text-slate-500">${m.id_usuario}</td>
+          </tr>`;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-bold text-slate-800">📜 Kardex de Movimientos — ${ranchoNombre}</h2>
+            <span class="text-xs text-slate-500">${areaNombre} • Últimos ${movs.length} movimientos registrados</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <input id="filtro-kardex-txt" type="text" placeholder="Buscar producto, folio VALE, vaca, médico o usuario..."
+              class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none" />
+            <select id="filtro-kardex-tipo" class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs">
+              <option value="TODOS">Todos los tipos</option>
+              <option value="ENTRADA">Entradas</option>
+              <option value="SALIDA">Salidas / Traspasos</option>
+              <option value="MERMA">Mermas</option>
+              <option value="AJUSTE">Ajustes Admin</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left">
+            <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+              <tr>
+                <th class="py-3 px-4">Fecha / Hora</th>
+                <th class="py-3 px-4">Tipo</th>
+                <th class="py-3 px-4">Producto / Lote</th>
+                <th class="py-3 px-4">Cantidad</th>
+                <th class="py-3 px-4">Valor Est.</th>
+                <th class="py-3 px-4">Destino / Motivo</th>
+                <th class="py-3 px-4">Usuario</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-kardex">
+              ${filas || '<tr><td colspan="7" class="p-6 text-center text-slate-400 text-sm">Aún no hay movimientos registrados en esta área.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+
+    const filtrarKardex = () => {
+      const q = document
+        .getElementById("filtro-kardex-txt")
+        .value.toLowerCase()
+        .trim();
+      const tipo = document.getElementById("filtro-kardex-tipo").value;
+      document.querySelectorAll("#tbody-kardex tr").forEach((tr) => {
+        const matchTxt = tr.textContent.toLowerCase().includes(q);
+        const matchTipo = tipo === "TODOS" || tr.dataset.tipo === tipo;
+        tr.style.display = matchTxt && matchTipo ? "" : "none";
+      });
+    };
+    document
+      .getElementById("filtro-kardex-txt")
+      .addEventListener("input", filtrarKardex);
+    document
+      .getElementById("filtro-kardex-tipo")
+      .addEventListener("change", filtrarKardex);
+  } catch (err) {
+    container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar Kardex: ${err.message}</div>`;
+  }
+}
+
+// ============================================================================
+// ALERTAS DE BAJO STOCK Y CADUCIDADES (FILTRO SOLO PARA ADMIN + EXCEL PEDIDO)
+// ============================================================================
+let filtroAlertasRancho = null;
+let filtroAlertasArea = null;
+
+export async function renderVistaAlertas(container) {
+  const esAdmin =
+    state.currentUser &&
+    String(state.currentUser.rol || "").trim().toUpperCase() === "ADMIN";
+
+  const ranchoSel = esAdmin
+    ? filtroAlertasRancho || state.activeRanchId
+    : state.activeRanchId;
+  const areaSel = esAdmin
+    ? filtroAlertasArea || state.activeAreaFilter || "TODAS"
+    : state.activeAreaFilter;
+
+  if (esAdmin) {
+    filtroAlertasRancho = ranchoSel;
+    filtroAlertasArea = areaSel;
+  }
+
+  const ranchoNombre = RANCH_NAMES[ranchoSel] || ranchoSel;
+  const areaNombre = AREA_NAMES[areaSel] || areaSel;
+
+  const opcionesRancho = Object.entries(RANCH_NAMES)
+    .map(
+      ([k, nom]) =>
+        `<option value="${k}" ${ranchoSel === k ? "selected" : ""}>${nom}</option>`,
+    )
+    .join("");
+
+  const opcionesArea = `
+    <option value="TODAS" ${areaSel === "TODAS" ? "selected" : ""}>🌐 Todas las Áreas</option>
+    <option value="FARMACIA" ${areaSel === "FARMACIA" ? "selected" : ""}>💊 Farmacia Veterinaria</option>
+    <option value="MANTENIMIENTO" ${areaSel === "MANTENIMIENTO" ? "selected" : ""}>🛠️ Mantenimiento</option>
+    <option value="ALMACEN" ${areaSel === "ALMACEN" ? "selected" : ""}>📦 Almacén General</option>
+  `;
+
+  const bloqueFiltroAdmin = esAdmin
+    ? `
+      <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div>
+          <h2 class="font-bold text-base text-slate-900">🎛️ Filtro de Alertas (Admin)</h2>
+          <p class="text-xs text-slate-500">Consulta alertas de cualquier rancho y área sin cambiar tu sesión activa.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="filtro-alertas-rancho" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+            ${opcionesRancho}
+          </select>
+          <select id="filtro-alertas-area" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
+            ${opcionesArea}
+          </select>
+        </div>
+      </div>`
+    : "";
+
+  container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades en ${ranchoNombre} (${areaNombre})...</p>`;
+
+  try {
+    const { bajoStock, caducidades } = await obtenerAlertasRancho(
+      ranchoSel,
+      areaSel,
+    );
+
+    const htmlBajoStock = bajoStock.length
+      ? bajoStock
+          .map((p) => {
+            const maxNum = Number(p.stock_maximo || 0);
+            const pedirNum = Number(p.cantidad_pedir || 0);
+            const urlIndiv = generarUrlWhatsappReorden(
+              p,
+              p.stock_total,
+              ranchoSel,
+            );
+
+            return `
+            <div class="p-3.5 border border-red-200 bg-red-50/60 rounded-xl flex items-center justify-between gap-3">
+              <div>
+                <div class="font-bold text-slate-900 text-sm">
+                  ${esAdmin ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded mr-1 ${p.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : p.area === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"}">${p.area || "FARMACIA"}</span>` : ""}
+                  ${p.nombre}
+                </div>
+                <div class="text-xs text-slate-500 font-mono">
+                  ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}
+                </div>
+                ${
+                  pedirNum > 0
+                    ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                        📦 Pedir para llegar a Máx: ${pedirNum} ${p.unidad_medida}
+                      </div>`
+                    : ""
+                }
+              </div>
+              <div class="text-right space-y-1">
+                <span class="text-base font-extrabold text-red-600 block">${p.stock_total} ${p.unidad_medida}</span>
+                <div class="flex items-center justify-end gap-2">
+                  <a href="${urlIndiv}" target="_blank" rel="noopener"
+                    class="text-[11px] bg-green-600 hover:bg-green-700 text-white font-semibold px-2 py-1 rounded-md">
+                    📲 Pedir
+                  </a>
+                  <button data-code="${p.codigo_barras}" data-rancho="${ranchoSel}" class="btn-ir-producto text-xs text-emerald-700 font-semibold hover:underline cursor-pointer">
+                    + Surtir
+                  </button>
+                </div>
+              </div>
+            </div>`;
+          })
+          .join("")
+      : `<p class="text-sm text-slate-400">Todo el catálogo activo de esta área en ${ranchoNombre} está por encima del stock mínimo.</p>`;
+
+    const htmlCaducidades = caducidades.length
+      ? caducidades
+          .map((l) => {
+            const vencido = l.dias_restantes < 0;
+            return `
+              <div class="p-3.5 border ${vencido ? "border-red-300 bg-red-50" : "border-amber-200 bg-amber-50/60"} rounded-xl flex items-center justify-between gap-3">
+                <div>
+                  <div class="font-bold text-slate-900 text-sm">${l.nombre_producto}</div>
+                  <div class="text-xs text-slate-600">Lote: <b>${l.numero_lote}</b> • Existencia: ${l.existencia_actual} ${l.unidad_medida}</div>
+                </div>
+                <div class="text-right">
+                  <span class="text-xs font-bold px-2.5 py-1 rounded-full ${vencido ? "bg-red-600 text-white" : "bg-amber-500 text-slate-900"}">
+                    ${vencido ? `Vencido (${l.fecha_caducidad})` : `Vence en ${l.dias_restantes} d (${l.fecha_caducidad})`}
+                  </span>
+                  <button data-code="${l.codigo_barras}" data-rancho="${ranchoSel}" class="btn-ir-producto block ml-auto text-xs text-slate-700 font-semibold hover:underline mt-1 cursor-pointer">
+                    Dar salida / merma
+                  </button>
+                </div>
+              </div>`;
+          })
+          .join("")
+      : `<p class="text-sm text-slate-400">No hay lotes vencidos ni próximos a caducar en los próximos 30 días en ${ranchoNombre}.</p>`;
+
+    container.innerHTML = `
+      <div class="space-y-6">
+        ${bloqueFiltroAdmin}
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h2 class="font-bold text-lg text-slate-800">🚨 Productos con Bajo Stock — ${ranchoNombre}</h2>
+              <p class="text-xs text-slate-500">${areaNombre} • Alertas en mínimo real con cálculo de reposición al máximo.</p>
+            </div>
+            ${
+              bajoStock.length
+                ? `<button type="button" id="btn-descargar-excel-faltantes"
+                    class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                    📊 Descargar Excel de Pedido (${bajoStock.length})
+                  </button>`
+                : ""
+            }
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlBajoStock}</div>
+        </div>
+
+        <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
+          <div class="border-b border-slate-100 pb-3">
+            <h2 class="font-bold text-lg text-slate-800">⏳ Alertas de Caducidad (Próximos 30 días) — ${ranchoNombre}</h2>
+            <p class="text-xs text-slate-500">${areaNombre} • Lotes prioritarios para usar o dar de baja por merma.</p>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlCaducidades}</div>
+        </div>
+      </div>
+    `;
+
+    if (esAdmin) {
+      document
+        .getElementById("filtro-alertas-rancho")
+        ?.addEventListener("change", (e) => {
+          filtroAlertasRancho = e.target.value;
+          renderVistaAlertas(container);
+        });
+
+      document
+        .getElementById("filtro-alertas-area")
+        ?.addEventListener("change", (e) => {
+          filtroAlertasArea = e.target.value;
+          renderVistaAlertas(container);
+        });
+    }
+
+    document
+      .getElementById("btn-descargar-excel-faltantes")
+      ?.addEventListener("click", () => {
+        exportarExcelFaltantesCompras({
+          bajoStock,
+          ranchoNombre,
+          areaNombre,
+          ranchoCode: ranchoSel,
+        });
+      });
+
+    container.querySelectorAll(".btn-ir-producto").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (
+          esAdmin &&
+          btn.dataset.rancho &&
+          btn.dataset.rancho !== state.activeRanchId
+        ) {
+          state.activeRanchId = btn.dataset.rancho;
+          appHooks.actualizarBadgesCabecera();
+        }
+        if (
+          esAdmin &&
+          areaSel !== "TODAS" &&
+          areaSel !== state.activeAreaFilter
+        ) {
+          state.activeAreaFilter = areaSel;
+          appHooks.actualizarBadgesCabecera();
+        }
+        appHooks.procesarCodigoEscaneado(btn.dataset.code, "MANUAL");
+      });
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar alertas: ${err.message}</div>`;
+  }
+}
+
+// ============================================================================
+// EXPORTACIÓN EXCEL (.XLSX) CON HOJAS SEPARADAS POR CORRAL Y COLA OFFLINE
+// ============================================================================
+export async function renderVistaSincronizacion(container) {
+  const pendientes = await obtenerMovimientosPendientes(
+    state.activeRanchId,
+    state.activeAreaFilter,
+  );
+  const offlineCount = cargarColaOffline().length;
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+  const areaNombre =
+    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
+
+  container.innerHTML = `
+    <div class="space-y-4">
+      ${
+        offlineCount > 0
+          ? `<div class="bg-amber-50 border border-amber-200 p-4 rounded-2xl flex items-center justify-between">
+              <span class="text-sm text-amber-800">Tienes <b>${offlineCount}</b> movimiento(s) guardados localmente sin subir a Supabase.</span>
+              <button id="btn-sync-offline-now" class="bg-amber-600 text-white text-xs font-semibold px-4 py-2 rounded-xl">Subir ahora</button>
+            </div>`
+          : ""
+      }
+
+      <div class="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <h2 class="font-bold text-lg text-slate-800">Exportar Reporte Excel — ${ranchoNombre}</h2>
+          <p class="text-sm text-slate-500">${areaNombre} • Descarga los movimientos (con hojas separadas para <b>Secado</b>, <b>Hospital</b>, <b>Paridas</b>, <b>Frescas</b> y <b>Crianza</b>) junto con el corte actual de existencias.</p>
+        </div>
+        <button id="btn-exportar-csv"
+          class="bg-emerald-600 hover:bg-emerald-700 text-white font-semibold px-5 py-3 rounded-xl text-sm">
+          📊 Descargar Excel (${pendientes.length} mov. pendientes)
+        </button>
+      </div>
+    </div>
+  `;
+
+  const btnSync = document.getElementById("btn-sync-offline-now");
+  if (btnSync && typeof appHooks.intentarSincronizarOffline === "function") {
+    btnSync.addEventListener("click", appHooks.intentarSincronizarOffline);
+  }
+
+  const btnExportar = document.getElementById("btn-exportar-csv");
+  if (btnExportar) {
+    btnExportar.addEventListener("click", async () => {
+      const lotesActuales = await obtenerExistenciasRancho(
+        state.activeRanchId,
+        state.activeAreaFilter,
+      );
+
+      const filasMovs = pendientes.map((m) => {
+        const prod = m.productos_almacen || {};
+        const lote = m.inventario_lotes || {};
+        return [
+          m.id_movimiento,
+          ranchoNombre,
+          m.area || "FARMACIA",
+          new Date(m.fecha_movimiento).toLocaleString("es-MX"),
+          m.tipo_movimiento,
+          m.codigo_barras,
+          prod.nombre || "",
+          lote.numero_lote || "",
+          lote.fecha_caducidad || "N/A",
+          Number(m.cantidad),
+          m.motivo_destino || "",
+          m.id_usuario,
+        ];
+      });
+
+      const filasStock = lotesActuales.map((l) => {
+        const prod = l.productos_almacen || {};
+        const costo = Number(prod.costo_unitario || 0);
+        const cant = Number(l.existencia_actual || 0);
+        return [
+          l.codigo_barras,
+          l.area || "FARMACIA",
+          prod.nombre || "",
+          prod.principio_activo || "",
+          prod.categoria || "",
+          l.numero_lote,
+          l.fecha_caducidad || "N/A",
+          l.ubicacion_anaquel || "",
+          cant,
+          prod.unidad_medida || "",
+          costo,
+          cant * costo,
+        ];
+      });
+
+      const encabezadosMovs = [
+        "ID",
+        "Rancho",
+        "Área",
+        "Fecha",
+        "Tipo",
+        "Código",
+        "Producto",
+        "Lote",
+        "Caducidad",
+        "Cantidad",
+        "Destino / Vacas / Médico / Protocolo o Vacuna",
+        "Usuario",
+      ];
+
+      const filtrarPorCorral = (corral) =>
+        filasMovs.filter((f) => {
+          const destLimpio = String(f[10] || "")
+            .replace(/^\[[^\]]+\]\s*/, "")
+            .toUpperCase()
+            .trim();
+          return destLimpio.startsWith(corral);
+        });
+
+      const hojasCorrales = CORRALES_VACUNAS.map((corral) => {
+        const filasCorral = filtrarPorCorral(corral);
+        return {
+          nombreHoja: `Hoja_${corral}`,
+          titulo: `HOJA DE SALIDAS Y TRATAMIENTOS - ${corral} (${ranchoNombre.toUpperCase()})`,
+          subtitulo: `Usuario: ${state.currentUser.nombre} • Registros en ${corral}: ${filasCorral.length}`,
+          encabezados: encabezadosMovs,
+          filas: filasCorral.length
+            ? filasCorral
+            : [
+                [
+                  "-",
+                  ranchoNombre,
+                  "FARMACIA",
+                  "-",
+                  "SIN MOVIMIENTOS",
+                  "-",
+                  "-",
+                  "-",
+                  "-",
+                  0,
+                  corral,
+                  "-",
+                ],
+              ],
+        };
+      });
+
+      descargarExcelEstilizado({
+        nombreArchivo: `VetAlmacen_${state.activeRanchId}_${state.activeAreaFilter}_${new Date().toISOString().slice(0, 10)}.xlsx`,
+        hojas: [
+          {
+            nombreHoja: "Movimientos",
+            titulo: `REPORTE GENERAL DE MOVIMIENTOS - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
+            subtitulo: `Usuario: ${state.currentUser.nombre} • Movimientos exportados: ${pendientes.length}`,
+            encabezados: encabezadosMovs,
+            filas: filasMovs.length
+              ? filasMovs
+              : [
+                  [
+                    "-",
+                    ranchoNombre,
+                    state.activeAreaFilter,
+                    "-",
+                    "SIN PENDIENTES",
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                    0,
+                    "-",
+                    "-",
+                  ],
+                ],
+          },
+          ...hojasCorrales,
+          {
+            nombreHoja: "Existencias_Corte",
+            titulo: `INVENTARIO ACTUAL - ${ranchoNombre.toUpperCase()} (${state.activeAreaFilter})`,
+            subtitulo: `Corte de existencias al ${new Date().toLocaleString("es-MX")}`,
+            encabezados: [
+              "Código",
+              "Área",
+              "Producto",
+              "Principio Activo",
+              "Categoría",
+              "Lote",
+              "Caducidad",
+              "Anaquel",
+              "Existencia",
+              "Unidad",
+              "Costo Unit.",
+              "Valor Total",
+            ],
+            filas: filasStock,
+            formatosMoneda: [10, 11],
+          },
+        ],
+      });
+
+      if (pendientes.length > 0) {
+        await marcarMovimientosExportados(
+          pendientes.map((m) => m.id_movimiento),
+        );
+        mostrarToast(
+          "Excel generado con hojas separadas y movimientos marcados como exportados.",
+          "success",
+        );
+        renderVistaSincronizacion(container);
+      } else {
+        mostrarToast("Excel de existencias descargado.", "success");
+      }
+    });
+  }
+}
+
+// ============================================================================
+// TABLERO GLOBAL + DASHBOARD DE CONSUMO Y COSTOS (ADMIN)
+// ============================================================================
+export async function renderVistaGlobalAdmin(container) {
+  container.innerHTML = `<p class="text-slate-500 text-sm">Consolidando inventarios, consumo y costos de los 4 ranchos...</p>`;
+
+  try {
+    const { productos, lotes, movsRecientes } =
+      await obtenerResumenGlobalRanchos();
+    const ranchKeys = Object.keys(RANCH_NAMES);
+    const hoy = new Date();
+    const mapaProd = new Map(productos.map((p) => [p.codigo_barras, p]));
+
+    let valorInventarioGlobal = 0;
+    let valorFarmaciaGlobal = 0;
+    let valorAlmacenGlobal = 0;
+    let gastoConsumo30d = 0;
+    let perdidaMerma30d = 0;
+    const consumoPorArea = {};
+    const rankingProductos = {};
+
+    for (const l of lotes) {
+      const p = mapaProd.get(l.codigo_barras);
+      const importe =
+        Number(l.existencia_actual) * Number(p ? p.costo_unitario || 0 : 0);
+      valorInventarioGlobal += importe;
+      if ((l.area || "FARMACIA") === "ALMACEN") valorAlmacenGlobal += importe;
+      else valorFarmaciaGlobal += importe;
+    }
+
+    for (const m of movsRecientes) {
+      const p = mapaProd.get(m.codigo_barras);
+      const costo = p ? Number(p.costo_unitario || 0) : 0;
+      const importe = Number(m.cantidad || 0) * costo;
+      const esTraspaso = (m.motivo_destino || "").startsWith("Traspaso");
+
+      if (m.tipo_movimiento === "SALIDA" && !esTraspaso) {
+        gastoConsumo30d += importe;
+        const areaBase = (m.motivo_destino || "General")
+          .replace(/^\[[^\]]+\]\s*/, "")
+          .split(" - ")[0]
+          .trim();
+        consumoPorArea[areaBase] = (consumoPorArea[areaBase] || 0) + importe;
+
+        if (!rankingProductos[m.codigo_barras]) {
+          rankingProductos[m.codigo_barras] = {
+            nombre: p ? p.nombre : m.codigo_barras,
+            unidad: p ? p.unidad_medida : "",
+            cantidad: 0,
+            importe: 0,
+          };
+        }
+        rankingProductos[m.codigo_barras].cantidad += Number(m.cantidad || 0);
+        rankingProductos[m.codigo_barras].importe += importe;
+      } else if (m.tipo_movimiento === "MERMA") {
+        perdidaMerma30d += importe;
+      }
+    }
+
+    const topAreas = Object.entries(consumoPorArea)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5);
+    const maxAreaVal = topAreas.length
+      ? Math.max(...topAreas.map((a) => a[1]), 1)
+      : 1;
+    const topProds = Object.values(rankingProductos)
+      .sort((a, b) => b.cantidad - a.cantidad)
+      .slice(0, 5);
+
+    const tarjetasRanchos = ranchKeys
+      .map((rKey) => {
+        const lotesRancho = lotes.filter((l) => l.id_rancho === rKey);
+        const valFarm = lotesRancho
+          .filter((l) => (l.area || "FARMACIA") === "FARMACIA")
+          .reduce((acc, l) => {
+            const p = mapaProd.get(l.codigo_barras);
+            return (
+              acc +
+              Number(l.existencia_actual) *
+                Number(p ? p.costo_unitario || 0 : 0)
+            );
+          }, 0);
+        const valAlm = lotesRancho
+          .filter((l) => l.area === "ALMACEN")
+          .reduce((acc, l) => {
+            const p = mapaProd.get(l.codigo_barras);
+            return (
+              acc +
+              Number(l.existencia_actual) *
+                Number(p ? p.costo_unitario || 0 : 0)
+            );
+          }, 0);
+
+        const bajos = productos.filter((p) => {
+          const min = Number(p.stock_minimo || 0);
+          const max = Number(p.stock_maximo || 0);
+          if (min === 0 && max === 0) return false;
+          const tot = lotesRancho
+            .filter((l) => l.codigo_barras === p.codigo_barras)
+            .reduce((acc, l) => acc + Number(l.existencia_actual), 0);
+          return tot <= min;
+        }).length;
+
+        const proxCad = lotesRancho.filter((l) => {
+          if (!l.fecha_caducidad) return false;
+          const dias = Math.ceil(
+            (new Date(l.fecha_caducidad) - hoy) / (1000 * 60 * 60 * 24),
+          );
+          return dias <= 30;
+        }).length;
+
+        const esActivo = state.activeRanchId === rKey;
+
+        return `
+          <div class="bg-white p-4 rounded-2xl border ${esActivo ? "border-emerald-500 ring-2 ring-emerald-500/20" : "border-slate-200"} shadow-sm flex flex-col justify-between gap-3">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-slate-900">${RANCH_NAMES[rKey]}</span>
+                ${esActivo ? '<span class="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full font-bold">ACTIVO</span>' : ""}
+              </div>
+              <div class="mt-2 text-xs text-slate-500 space-y-1">
+                <div>💊 Farmacia: <b class="text-emerald-700">${formatoMoneda(valFarm)}</b></div>
+                <div>📦 Almacén: <b class="text-amber-700">${formatoMoneda(valAlm)}</b></div>
+                <div>🚨 Bajo stock: <b class="${bajos > 0 ? "text-red-600" : "text-emerald-600"}">${bajos}</b></div>
+                <div>⏳ Caducidad ≤30d: <b class="${proxCad > 0 ? "text-amber-600" : "text-slate-700"}">${proxCad}</b></div>
+              </div>
+            </div>
+            <button data-switch-ranch="${rKey}" class="btn-switch-ranch w-full text-xs ${esActivo ? "bg-slate-100 text-slate-500 cursor-default" : "bg-slate-900 hover:bg-emerald-600 text-white"} font-semibold py-2 rounded-xl transition">
+              ${esActivo ? "Rancho en sesión" : "Operar en este rancho"}
+            </button>
+          </div>`;
+      })
+      .join("");
+
+    const filasMatriz = productos
+      .map((p) => {
+        let sumaGlobal = 0;
+        const min = Number(p.stock_minimo || 0);
+        const max = Number(p.stock_maximo || 0);
+        const esSobrePedido = min === 0 && max === 0;
+
+        const celdasRanchos = ranchKeys
+          .map((rKey) => {
+            const cant = lotes
+              .filter(
+                (l) =>
+                  l.id_rancho === rKey && l.codigo_barras === p.codigo_barras,
+              )
+              .reduce((acc, l) => acc + Number(l.existencia_actual), 0);
+            sumaGlobal += cant;
+            const alerta = !esSobrePedido && cant <= min;
+            return `<td class="py-3 px-3 text-center font-semibold ${alerta ? "text-red-600 bg-red-50/40" : "text-slate-700"}">${cant}</td>`;
+          })
+          .join("");
+
+        const valorTotalProd = sumaGlobal * Number(p.costo_unitario || 0);
+
+        return `
+          <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
+            <td class="py-3 px-4">
+              <div class="font-bold text-slate-900">
+                <span class="text-[10px] px-1.5 py-0.5 rounded mr-1 ${p.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${p.area || "FARMACIA"}</span>
+                ${p.nombre}
+              </div>
+              <div class="text-[11px] text-slate-400 font-mono">${p.codigo_barras} • ${p.unidad_medida} • Costo: ${formatoMoneda(p.costo_unitario)}</div>
+            </td>
+            ${celdasRanchos}
+            <td class="py-3 px-4 text-center font-extrabold text-emerald-700 bg-emerald-50/30">${sumaGlobal}</td>
+            <td class="py-3 px-4 text-right font-semibold text-slate-700">${formatoMoneda(valorTotalProd)}</td>
+          </tr>`;
+      })
+      .join("");
+
+    container.innerHTML = `
+      <div class="space-y-6">
+        <div>
+          <h2 class="font-bold text-xl text-slate-900">🏢 Tablero Global y Reportes de Consumo y Costos (Admin)</h2>
+          <p class="text-xs text-slate-500">Valorización separada de Farmacia y Almacén, consumo de los últimos 30 días y comparativo multi-rancho.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="bg-slate-900 text-white p-5 rounded-2xl shadow-sm">
+            <span class="text-xs text-slate-400 uppercase font-semibold">Inventario Total Global</span>
+            <div class="text-2xl font-extrabold text-white mt-1">${formatoMoneda(valorInventarioGlobal)}</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-emerald-200">
+            <span class="text-xs text-emerald-700 uppercase font-semibold">💊 Valor Farmacia (4 Ranchos)</span>
+            <div class="text-2xl font-extrabold text-emerald-600 mt-1">${formatoMoneda(valorFarmaciaGlobal)}</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-amber-200">
+            <span class="text-xs text-amber-700 uppercase font-semibold">📦 Valor Almacén (4 Ranchos)</span>
+            <div class="text-2xl font-extrabold text-amber-600 mt-1">${formatoMoneda(valorAlmacenGlobal)}</div>
+          </div>
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200">
+            <span class="text-xs text-slate-500 uppercase font-semibold">Consumo / Mermas (30 días)</span>
+            <div class="text-lg font-extrabold text-slate-900 mt-1">${formatoMoneda(gastoConsumo30d)}</div>
+            <div class="text-xs font-semibold text-red-600">Merma: ${formatoMoneda(perdidaMerma30d)}</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          ${tarjetasRanchos}
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-800">📊 Gasto por Área Destino (Últimos 30 días)</h3>
+            ${
+              topAreas.length
+                ? topAreas
+                    .map(([area, monto]) => {
+                      const pct = Math.max(
+                        5,
+                        Math.round((monto / maxAreaVal) * 100),
+                      );
+                      return `
+                        <div class="space-y-1">
+                          <div class="flex justify-between text-xs">
+                            <span class="font-medium text-slate-700">${area}</span>
+                            <span class="font-bold text-slate-900">${formatoMoneda(monto)}</span>
+                          </div>
+                          <div class="w-full bg-slate-100 rounded-full h-2">
+                            <div class="bg-emerald-600 h-2 rounded-full" style="width: ${pct}%"></div>
+                          </div>
+                        </div>`;
+                    })
+                    .join("")
+                : `<p class="text-xs text-slate-400">Sin consumos valorizados en los últimos 30 días.</p>`
+            }
+          </div>
+
+          <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+            <h3 class="font-bold text-sm text-slate-800">🏆 Top 5 Productos Más Consumidos (30 días)</h3>
+            ${
+              topProds.length
+                ? topProds
+                    .map(
+                      (item, idx) => `
+                        <div class="flex items-center justify-between text-xs border-b border-slate-100 pb-2 last:border-0">
+                          <div>
+                            <span class="font-bold text-emerald-700 mr-1">#${idx + 1}</span>
+                            <span class="font-semibold text-slate-800">${item.nombre}</span>
+                          </div>
+                          <div class="text-right">
+                            <span class="font-bold text-slate-900">${item.cantidad} ${item.unidad}</span>
+                            <span class="text-slate-400 block text-[11px]">${formatoMoneda(item.importe)}</span>
+                          </div>
+                        </div>`,
+                    )
+                    .join("")
+                : `<p class="text-xs text-slate-400">Aún no hay salidas registradas en los últimos 30 días.</p>`
+            }
+          </div>
+        </div>
+
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div class="p-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h3 class="font-bold text-slate-800 text-sm">Matriz Consolidada por Producto</h3>
+            <input id="filtro-global-prod" type="text" placeholder="Filtrar producto..." 
+              class="rounded-xl border border-slate-300 px-3 py-1.5 text-xs focus:border-emerald-600 focus:outline-none" />
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left">
+              <thead class="bg-slate-50 text-[11px] uppercase text-slate-500">
+                <tr>
+                  <th class="py-3 px-4">Producto</th>
+                  ${ranchKeys.map((k) => `<th class="py-3 px-3 text-center">${RANCH_NAMES[k]}</th>`).join("")}
+                  <th class="py-3 px-4 text-center text-emerald-800">Total Global</th>
+                  <th class="py-3 px-4 text-right">Valor Total</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-global-matriz">
+                ${filasMatriz || '<tr><td colspan="7" class="p-6 text-center text-slate-400 text-sm">Sin productos registrados aún.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    `;
+
+    container.querySelectorAll(".btn-switch-ranch").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nuevoRancho = btn.dataset.switchRanch;
+        if (nuevoRancho === state.activeRanchId) return;
+
+        state.activeRanchId = nuevoRancho;
+        state.currentUser.id_rancho = nuevoRancho;
+        localStorage.setItem(
+          "vetalmacen_user_session_v1",
+          JSON.stringify(state.currentUser),
+        );
+
+        appHooks.actualizarBadgesCabecera();
+        mostrarToast(
+          `Cambiado a ${RANCH_NAMES[nuevoRancho] || nuevoRancho}`,
+          "success",
+        );
+        await appHooks.actualizarContadorAlertas();
+        renderVistaGlobalAdmin(container);
+      });
+    });
+
+    document
+      .getElementById("filtro-global-prod")
+      .addEventListener("input", (e) => {
+        const q = e.target.value.toLowerCase().trim();
+        document.querySelectorAll("#tbody-global-matriz tr").forEach((tr) => {
+          tr.style.display = tr.textContent.toLowerCase().includes(q)
+            ? ""
+            : "none";
+        });
+      });
+  } catch (err) {
+    container.innerHTML = `<div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm">Error al cargar tablero global: ${err.message}</div>`;
+  }
+}
