@@ -52,6 +52,11 @@ export const CATEGORIAS_ALMACEN = [
   },
   { code: "REFACCIONES", label: "🔧 Filtros / Refacciones", area: "ALMACEN" },
   { code: "GENERAL", label: "📦 Almacén General", area: "ALMACEN" },
+  {
+    code: "LIMPIEZA",
+    label: "🧼 Limpieza y Saneamiento",
+    area: "LIMPIEZA",
+  },
 ];
 
 export const AREAS_DESTINO_SALIDA = [
@@ -61,7 +66,7 @@ export const AREAS_DESTINO_SALIDA = [
   "Hospital / Enfermería",
   "Reproducción / Inseminación",
   "Taller / Maquinaria",
-  "Limpieza / saneamiento",
+  "Limpieza / Saneamiento",
   "Traspaso entre Ranchos",
   "Merma / Caducado",
 ];
@@ -95,8 +100,9 @@ export const state = {
 };
 
 export const AREA_NAMES = {
-  TODAS: "Todo (Farmacia + Almacén + Mantenimiento)",
+  TODAS: "Todo (Farmacia + Almacén + Mantenimiento + Limpieza)",
   FARMACIA: "💊 Farmacia Veterinaria",
   ALMACEN: "📦 Almacén General",
   MANTENIMIENTO: "🛠️ Mantenimiento",
+  LIMPIEZA: "🧼 Limpieza y Saneamiento",
 };

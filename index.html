@@ -12,607 +12,442 @@
     <link rel="icon" type="image/svg+xml" href="./icons/icon.svg" />
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <script src="https://cdn.tailwindcss.com"></script>
-    <script
-      src="https://unpkg.com/html5-qrcode"
-      type="text/javascript"
-    ></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
   </head>
 
-  <body
-    class="bg-slate-100 text-slate-800 antialiased select-none md:select-auto"
-  >
-    <!-- PANTALLA DE LOGIN POR PIN -->
+  <body class="bg-[#F5F7FA] text-slate-800 antialiased select-none md:select-auto">
+    <!-- PANTALLA DE LOGIN TÁCTIL (KIOSCO) -->
     <div
       id="login-screen"
-      class="min-h-screen flex items-center justify-center p-4 bg-slate-900"
+      class="min-h-screen flex items-center justify-center p-3 sm:p-6 bg-[#0B1221]"
     >
-      <div class="bg-white w-full max-w-sm rounded-2xl shadow-xl p-6 space-y-5">
-        <div class="text-center">
-          <img
-            src="./icons/icon.svg"
-            alt="VetAlmacén"
-            class="w-16 h-16 mx-auto mb-2 rounded-2xl shadow-md"
-          />
-          <h1 class="text-2xl font-bold text-slate-900">VetAlmacén</h1>
-          <p class="text-sm text-slate-500">
-            Farmacia Veterinaria e Inventario
-          </p>
+      <div
+        class="bg-white w-full max-w-3xl rounded-3xl shadow-2xl border border-slate-200/80 p-5 sm:p-8 space-y-6"
+      >
+        <div class="text-center space-y-1.5">
+          <div class="inline-flex items-center justify-center gap-3">
+            <img
+              src="./icons/icon.svg"
+              alt="VetAlmacén"
+              class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl shadow-sm"
+            />
+            <div class="text-left">
+              <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 tracking-tight">
+                VetAlmacén
+              </h1>
+              <p class="text-xs sm:text-sm font-medium text-slate-500">
+                Sistema de Inventario y Farmacia Veterinaria
+              </p>
+            </div>
+          </div>
+          <div>
+            <span
+              class="inline-block text-[11px] font-semibold text-emerald-800 bg-[#ECFDF5] border border-emerald-200 px-3 py-0.5 rounded-full"
+            >
+              Productos Agrícolas Matanuzka • Zacatecas
+            </span>
+          </div>
         </div>
 
-        <form id="login-form" class="space-y-4">
-          <div>
-            <label
-              class="block text-xs font-semibold uppercase text-slate-500 mb-1"
-              >Rancho / Almacén</label
-            >
-            <select
-              id="select-rancho"
-              required
-              class="w-full rounded-xl border border-slate-300 px-3 py-3 text-base focus:border-emerald-600 focus:outline-none"
-            >
-              <option value="">Cargando ranchos...</option>
-            </select>
+        <form id="login-form" class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+          <select id="select-rancho" required class="hidden">
+            <option value="">Cargando ranchos...</option>
+          </select>
+          <input
+            id="input-pin"
+            type="password"
+            inputmode="numeric"
+            maxlength="6"
+            required
+            class="sr-only"
+          />
+
+          <div class="md:col-span-6 space-y-2.5">
+            <div class="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+              <i data-lucide="map-pin" class="w-4 h-4 text-[#10B981]"></i>
+              <span>1. Selecciona tu Rancho</span>
+            </div>
+
+            <div id="ranch-cards-grid" class="grid grid-cols-2 gap-2.5 sm:gap-3">
+              <div class="col-span-2 py-8 text-center text-xs text-slate-400 animate-pulse border border-dashed border-slate-200 rounded-2xl">
+                Cargando ranchos...
+              </div>
+            </div>
           </div>
-          <div>
-            <label
-              class="block text-xs font-semibold uppercase text-slate-500 mb-1"
-              >PIN de Acceso</label
+
+          <div class="md:col-span-6 space-y-3">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+                <i data-lucide="lock" class="w-4 h-4 text-[#10B981]"></i>
+                <span>2. Ingresa tu PIN de Acceso</span>
+              </div>
+              <span class="text-[11px] text-slate-400 hidden sm:inline">Teclado o toque</span>
+            </div>
+
+            <div
+              id="pin-dots-display"
+              class="h-14 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-center gap-3.5 px-4 transition-colors"
             >
-            <input
-              id="input-pin"
-              type="password"
-              inputmode="numeric"
-              maxlength="6"
-              placeholder="••••"
-              required
-              class="w-full text-center tracking-widest text-2xl rounded-xl border border-slate-300 px-3 py-3 focus:border-emerald-600 focus:outline-none"
-            />
+              <span class="pin-dot w-3.5 h-3.5 rounded-full bg-slate-300 transition-all"></span>
+              <span class="pin-dot w-3.5 h-3.5 rounded-full bg-slate-300 transition-all"></span>
+              <span class="pin-dot w-3.5 h-3.5 rounded-full bg-slate-300 transition-all"></span>
+              <span class="pin-dot w-3.5 h-3.5 rounded-full bg-slate-300 transition-all"></span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" data-digit="1" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">1</button>
+              <button type="button" data-digit="2" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">2</button>
+              <button type="button" data-digit="3" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">3</button>
+              <button type="button" data-digit="4" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">4</button>
+              <button type="button" data-digit="5" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">5</button>
+              <button type="button" data-digit="6" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">6</button>
+              <button type="button" data-digit="7" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">7</button>
+              <button type="button" data-digit="8" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">8</button>
+              <button type="button" data-digit="9" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">9</button>
+
+              <button
+                type="button"
+                id="btn-pin-clear"
+                class="h-12 rounded-xl bg-rose-50 hover:bg-rose-100 active:scale-95 text-xs font-bold text-rose-700 transition cursor-pointer flex flex-col items-center justify-center leading-tight"
+              >
+                <span class="text-sm font-extrabold">C</span>
+                <span class="text-[10px]">Limpiar</span>
+              </button>
+              <button type="button" data-digit="0" class="pin-key-btn h-12 rounded-xl bg-[#F1F5F9] hover:bg-slate-200 active:scale-95 text-lg font-extrabold text-slate-800 transition cursor-pointer">0</button>
+              <button
+                type="button"
+                id="btn-pin-backspace"
+                class="h-12 rounded-xl bg-amber-50 hover:bg-amber-100 active:scale-95 text-amber-800 transition cursor-pointer flex flex-col items-center justify-center leading-tight"
+              >
+                <i data-lucide="delete" class="w-4 h-4"></i>
+                <span class="text-[10px] font-bold">Borrar</span>
+              </button>
+            </div>
+
+            <button
+              type="submit"
+              id="btn-login-submit"
+              class="w-full bg-[#10B981] hover:bg-[#059669] active:scale-[0.99] text-white font-bold py-3.5 rounded-2xl shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <i data-lucide="key-round" class="w-4 h-4"></i>
+              <span>Entrar al Almacén</span>
+              <i data-lucide="arrow-right" class="w-4 h-4"></i>
+            </button>
           </div>
-          <button
-            type="submit"
-            class="w-full bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-semibold py-3.5 rounded-xl transition"
-          >
-            Entrar al Almacén
-          </button>
         </form>
-        <p id="login-error" class="text-center text-sm text-red-600 hidden"></p>
+
+        <p
+          id="login-error"
+          class="text-center text-sm font-semibold text-red-600 bg-red-50 border border-red-200 rounded-xl py-2 px-3 hidden"
+        ></p>
       </div>
     </div>
 
     <!-- APLICACIÓN PRINCIPAL -->
     <div id="app-shell" class="hidden min-h-screen flex flex-col md:flex-row">
-      <!-- SIDEBAR PARA PC -->
+      <!-- SIDEBAR DELGADA AZUL MARINO OSCURO (#0B1221) -->
       <aside
-        class="hidden md:flex md:w-64 md:flex-col bg-slate-900 text-white p-4 justify-between"
+        class="hidden md:flex md:w-16 md:flex-col bg-[#0B1221] text-white py-3 px-2 justify-between items-center shrink-0"
       >
-        <div>
-          <div
-            class="flex items-center gap-3 px-2 py-3 border-b border-slate-800"
-          >
-            <img src="./icons/icon.svg" alt="VA" class="w-10 h-10 rounded-xl" />
-            <div>
-              <h2 class="font-bold leading-tight">VetAlmacén</h2>
-              <span id="pc-rancho-badge" class="text-xs text-emerald-400"
-                >Rancho</span
-              >
-            </div>
+        <div class="w-full flex flex-col items-center gap-3">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center text-slate-400 border-b border-slate-800/80 pb-2">
+            <i data-lucide="menu" class="w-5 h-5"></i>
           </div>
 
-          <nav class="mt-6 space-y-1">
-            <!-- Vistas exclusivas rol ENTRADAS -->
-            <button
-              data-view="entradas-lector"
-              class="nav-btn entradas-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📥</span> Lector / Entradas
+          <nav class="w-full flex flex-col items-center gap-2 mt-1">
+            <button data-view="entradas-lector" title="Lector / Entradas" class="nav-btn entradas-only hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="package-plus" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="entradas-faltantes"
-              class="nav-btn entradas-only hidden w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span class="flex items-center gap-3"
-                ><span>🚨</span> Faltantes por Surtir</span
-              >
-              <span
-                id="badge-faltantes-entradas-pc"
-                class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full"
-                >0</span
-              >
+            <button data-view="entradas-faltantes" title="Faltantes por Surtir" class="nav-btn entradas-only hidden relative w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+              <span id="badge-faltantes-entradas-pc" class="hidden absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-extrabold px-1.5 rounded-full">0</span>
             </button>
-            <button
-              data-view="mis-entradas"
-              class="nav-btn entradas-only hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📋</span> Mis Entradas
+            <button data-view="mis-entradas" title="Mis Entradas" class="nav-btn entradas-only hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="clipboard-check" class="w-5 h-5"></i>
             </button>
 
-            <!-- Vistas generales / admin -->
-            <button
-              data-view="escaner"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📷</span> Escáner / Movimientos
+            <button data-view="escaner" title="Escáner y Vales" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="scan-barcode" class="w-5 h-5"></i>
             </button>
-
-            <button
-              data-view="historial-protocolos"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📋</span> Protocolos Aplicados
+            <button data-view="existencias" title="Existencias y Lotes" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="boxes" class="w-5 h-5"></i>
             </button>
-
-            <button
-              data-view="historial-vacunas"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>🐄</span> Vacunas Aplicadas
+            <button data-view="historial-protocolos" title="Protocolos Aplicados" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="clipboard-list" class="w-5 h-5"></i>
             </button>
-
-            <button
-              data-view="existencias"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📦</span> Existencias y Lotes
+            <button data-view="historial-vacunas" title="Vacunas Aplicadas" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="syringe" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="catalogo"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>💊</span> Alta / Carga Masiva
+            <button data-view="catalogo" title="Alta / Carga Masiva" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="plus-square" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="kardex"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>📜</span> Kardex / Historial
+            <button data-view="kardex" title="Kardex / Historial" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="history" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="alertas"
-              class="nav-btn entradas-hide w-full flex items-center justify-between px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span class="flex items-center gap-3"
-                ><span>🚨</span> Alertas y Reorden</span
-              >
-              <span
-                id="badge-alertas-pc"
-                class="hidden bg-red-600 text-white text-xs font-bold px-2 py-0.5 rounded-full"
-                >0</span
-              >
-              
+            <button data-view="alertas" title="Alertas y Reorden" class="nav-btn entradas-hide relative w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="bell-ring" class="w-5 h-5"></i>
+              <span id="badge-alertas-pc" class="hidden absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-extrabold px-1.5 rounded-full">0</span>
             </button>
-            <button
-              type="button"
-              data-view="compras"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>🧾</span> Compras
+            <button type="button" data-view="compras" title="Órdenes de Compra" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="shopping-cart" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="sincronizacion"
-              class="nav-btn entradas-hide w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-slate-300"
-            >
-              <span>🔄</span> Exportar / Sincronizar
+            <button data-view="sincronizacion" title="Exportar / Sincronizar" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="refresh-cw" class="w-5 h-5"></i>
             </button>
-            <button
-              data-view="global"
-              class="nav-btn admin-only entradas-hide hidden w-full flex items-center gap-3 px-3 py-3 rounded-xl hover:bg-slate-800 text-amber-300 font-medium"
-            >
-              <span>🏢</span> Global y Reportes
+            <button data-view="global" title="Global y Reportes (Admin)" class="nav-btn admin-only entradas-hide hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-amber-300 transition cursor-pointer">
+              <i data-lucide="building-2" class="w-5 h-5"></i>
             </button>
           </nav>
         </div>
 
-        <div
-          class="border-t border-slate-800 pt-4 text-xs text-slate-400 flex items-center justify-between"
-        >
-          <span id="pc-user-name">Usuario</span>
-          <button id="btn-logout-pc" class="text-red-400 hover:underline">
-            Salir
+        <div class="border-t border-slate-800/80 pt-3 w-full flex flex-col items-center">
+          <button
+            id="btn-logout-pc"
+            title="Cerrar Sesión"
+            class="w-11 h-11 flex items-center justify-center rounded-xl hover:bg-red-500/15 text-red-400 hover:text-red-300 transition cursor-pointer"
+          >
+            <i data-lucide="log-out" class="w-5 h-5"></i>
           </button>
         </div>
       </aside>
 
       <!-- CONTENIDO PRINCIPAL -->
-      <main class="flex-1 flex flex-col pb-20 md:pb-6">
+      <main class="flex-1 flex flex-col pb-24 md:pb-6 min-w-0">
+        <!-- Cabecera Móvil -->
         <header
-          class="md:hidden bg-slate-900 text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20"
+          class="md:hidden bg-[#0B1221] text-white px-4 py-3 flex items-center justify-between sticky top-0 z-20"
         >
-          <div class="flex items-center gap-2.5">
-            <img src="./icons/icon.svg" alt="VA" class="w-8 h-8 rounded-lg" />
-            <div>
-              <h1 class="font-bold text-base leading-none">VetAlmacén</h1>
-              <span id="mob-rancho-badge" class="text-[11px] text-emerald-400"
-                >Rancho</span
-              >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <img src="./icons/icon.svg" alt="VA" class="w-8 h-8 rounded-lg shrink-0" />
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h1 class="font-extrabold text-base leading-none">VetAlmacén</h1>
+                <span
+                  id="net-status-mob"
+                  class="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300"
+                >
+                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+                  Online
+                </span>
+              </div>
+              <span id="mob-rancho-badge" class="text-[11px] text-emerald-400 truncate block mt-0.5">Rancho</span>
             </div>
           </div>
-          <div class="flex items-center gap-3">
-            <span id="mob-user-name" class="text-xs text-slate-300"
-              >Usuario</span
-            >
-            <button
-              id="btn-logout-mob"
-              class="text-xs bg-slate-800 px-2.5 py-1.5 rounded-lg text-red-400"
-            >
-              Salir
-            </button>
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="mob-user-name" class="text-xs text-slate-300 max-w-[90px] truncate">Usuario</span>
+            <button id="btn-logout-mob" class="text-xs bg-slate-800 px-2.5 py-1.5 rounded-lg text-red-400 font-semibold">Salir</button>
           </div>
         </header>
+
+        <!-- Barra Superior Completa en PC (Colores limpios idénticos a la imagen objetivo) -->
+        <div
+          class="hidden md:flex items-center justify-between bg-white border-b border-slate-200/90 px-6 py-3 text-xs gap-4 sticky top-0 z-10"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="flex items-center gap-2.5">
+              <img src="./icons/icon.svg" alt="VetAlmacén" class="w-8 h-8 rounded-lg" />
+              <span class="font-extrabold text-lg text-slate-900 tracking-tight">VetAlmacén</span>
+            </div>
+            <span class="text-slate-200 text-lg font-light">|</span>
+            <span class="text-slate-400 font-medium text-sm">Inicio</span>
+            <span class="text-slate-300 text-sm">/</span>
+            <span id="pc-view-title" class="font-bold text-slate-800 text-sm">Escáner y Vales</span>
+            <span
+              id="net-status-pc"
+              class="inline-flex items-center gap-1.5 font-semibold px-2.5 py-1 rounded-full bg-[#ECFDF5] text-[#059669] border border-emerald-200/80 ml-1"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>
+              En línea
+            </span>
+          </div>
+
+          <div class="flex items-center gap-2.5 shrink-0">
+            <div
+              id="pc-rancho-badge"
+              class="inline-flex items-center gap-2 font-semibold px-3.5 py-1.5 rounded-full bg-white text-slate-700 border border-slate-200"
+            >
+              Rancho
+            </div>
+            <span class="text-slate-500 font-medium hidden xl:inline capitalize px-1" id="pc-topbar-date"></span>
+            <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white border border-slate-200 text-slate-800 font-semibold">
+              <span class="w-5 h-5 rounded-full bg-slate-100 text-slate-600 flex items-center justify-center">
+                <i data-lucide="user" class="w-3 h-3"></i>
+              </span>
+              <span id="pc-user-name">Usuario</span>
+            </div>
+          </div>
+        </div>
 
         <!-- BARRA SELECTOR DE ÁREA EXCLUSIVA PARA ADMIN -->
         <div
           id="admin-area-switcher"
-          class="hidden bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between max-w-6xl w-full mx-auto md:rounded-b-2xl"
+          class="hidden bg-amber-50/90 border-b border-amber-200 px-6 py-2 flex items-center justify-between w-full"
         >
-          <span class="text-xs font-bold text-amber-900"
-            >👑 Vista Administrador:</span
-          >
+          <span class="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+            <i data-lucide="crown" class="w-3.5 h-3.5 text-amber-600"></i>
+            <span>Vista Administrador:</span>
+          </span>
           <select
             id="select-admin-area"
             class="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
           >
-            <option value="TODAS">
-              🌐 Todo (Farmacia + Almacén + Mantenimiento)
-            </option>
+            <option value="TODAS">🌐 Todo (Farmacia + Almacén + Mantenimiento + Limpieza)</option>
             <option value="FARMACIA">💊 Solo Farmacia Veterinaria</option>
             <option value="ALMACEN">📦 Solo Almacén General</option>
             <option value="MANTENIMIENTO">🛠️ Solo Mantenimiento</option>
+            <option value="LIMPIEZA">🧼 Solo Limpieza y Saneamiento</option>
           </select>
         </div>
 
-        <div
-          id="view-container"
-          class="p-4 md:p-8 max-w-6xl w-full mx-auto"
-        ></div>
+        <!-- CONTENEDOR A ANCHO COMPLETO -->
+        <div id="view-container" class="p-4 md:p-5 w-full"></div>
       </main>
 
       <!-- BARRA INFERIOR PARA MÓVIL -->
       <nav
-        class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 flex justify-around py-1.5 z-20 overflow-x-auto"
+        class="md:hidden fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 flex items-center justify-around py-1.5 px-1 z-20 overflow-x-auto"
       >
-        <!-- Móvil rol ENTRADAS -->
-        <button
-          data-view="entradas-lector"
-          class="nav-btn entradas-only hidden flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📥</span> Entradas
+        <button data-view="entradas-lector" class="nav-btn entradas-only hidden min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-2 text-slate-500 text-[11px]">
+          <i data-lucide="package-plus" class="w-5 h-5"></i><span>Entradas</span>
         </button>
-        <button
-          data-view="entradas-faltantes"
-          class="nav-btn entradas-only hidden relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">🚨</span> Faltantes
-          <span
-            id="badge-faltantes-entradas-mob"
-            class="hidden absolute top-0.5 right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full"
-            >0</span
-          >
+        <button data-view="entradas-faltantes" class="nav-btn entradas-only hidden relative min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-2 text-slate-500 text-[11px]">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i><span>Faltantes</span>
+          <span id="badge-faltantes-entradas-mob" class="hidden absolute top-0.5 right-2 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full">0</span>
         </button>
-        <button
-          data-view="mis-entradas"
-          class="nav-btn entradas-only hidden flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📋</span> Mis Reg.
+        <button data-view="mis-entradas" class="nav-btn entradas-only hidden min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-2 text-slate-500 text-[11px]">
+          <i data-lucide="clipboard-check" class="w-5 h-5"></i><span>Mis Reg.</span>
         </button>
 
-        <!-- Móvil general / admin -->
-        <button
-          data-view="escaner"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📷</span> Escanear
+        <button data-view="escaner" class="nav-btn entradas-hide min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="scan-barcode" class="w-5 h-5"></i><span>Escáner</span>
         </button>
-        <button
-          type="button"
-          onclick="abrirModalProtocolos()"
-          class="entradas-hide flex flex-col items-center py-1 px-2 text-indigo-600 font-semibold text-[11px]"
-        >
-          <span class="text-lg">💉</span> Protocolos
+        <button type="button" onclick="abrirModalProtocolos()" class="entradas-hide compras-hide min-w-[64px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-indigo-600 font-semibold text-[11px]">
+          <i data-lucide="syringe" class="w-5 h-5"></i><span>Protocolos</span>
         </button>
-        <button
-          type="button"
-          onclick="abrirModalVacunas()"
-          class="entradas-hide flex flex-col items-center py-1 px-2 text-teal-600 font-semibold text-[11px]"
-        >
-          <span class="text-lg">🐄</span> Vacunas
+        <button type="button" onclick="abrirModalVacunas()" class="entradas-hide compras-hide min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-teal-600 font-semibold text-[11px]">
+          <i data-lucide="shield-plus" class="w-5 h-5"></i><span>Vacunas</span>
         </button>
-        <button
-          data-view="historial-protocolos"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📋</span> Salidas Prot.
+        <button data-view="existencias" class="nav-btn entradas-hide min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="boxes" class="w-5 h-5"></i><span>Stock</span>
         </button>
-        <button
-          data-view="historial-vacunas"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">🗂️</span> Salidas Vac.
+        <button data-view="alertas" class="nav-btn entradas-hide relative min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="bell-ring" class="w-5 h-5"></i><span>Alertas</span>
+          <span id="badge-alertas-mob" class="hidden absolute top-0.5 right-2 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full">0</span>
         </button>
-        <button
-          data-view="existencias"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📦</span> Stock
+        <button data-view="historial-protocolos" class="nav-btn entradas-hide min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="clipboard-list" class="w-5 h-5"></i><span>Sal. Prot.</span>
         </button>
-        <button
-          data-view="catalogo"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">💊</span> Alta
+        <button data-view="historial-vacunas" class="nav-btn entradas-hide min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="file-check-2" class="w-5 h-5"></i><span>Sal. Vac.</span>
         </button>
-        <button
-          data-view="kardex"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">📜</span> Kardex
+        <button data-view="catalogo" class="nav-btn entradas-hide min-w-[58px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="plus-circle" class="w-5 h-5"></i><span>Alta</span>
         </button>
-        <button
-          data-view="alertas"
-          class="nav-btn entradas-hide relative flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">🚨</span> Alertas
-          <span
-            id="badge-alertas-mob"
-            class="hidden absolute top-0.5 right-1 bg-red-600 text-white text-[10px] font-bold px-1.5 rounded-full"
-            >0</span
-          >
+        <button data-view="kardex" class="nav-btn entradas-hide min-w-[58px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="history" class="w-5 h-5"></i><span>Kardex</span>
         </button>
-        <button
-          data-view="sincronizacion"
-          class="nav-btn entradas-hide flex flex-col items-center py-1 px-2 text-slate-500 text-[11px]"
-        >
-          <span class="text-lg">🔄</span> Sync
+        <button data-view="compras" class="nav-btn entradas-hide min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="shopping-cart" class="w-5 h-5"></i><span>Compras</span>
         </button>
-        <button
-          data-view="global"
-          class="nav-btn admin-only entradas-hide hidden flex flex-col items-center py-1 px-2 text-amber-600 text-[11px] font-semibold"
-        >
-          <span class="text-lg">🏢</span> Global
+        <button data-view="sincronizacion" class="nav-btn entradas-hide min-w-[58px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="refresh-cw" class="w-5 h-5"></i><span>Sync</span>
+        </button>
+        <button data-view="global" class="nav-btn admin-only entradas-hide hidden min-w-[60px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-amber-600 text-[11px] font-semibold">
+          <i data-lucide="building-2" class="w-5 h-5"></i><span>Global</span>
         </button>
       </nav>
     </div>
 
     <!-- MODAL PROTOCOLOS Y JERINGAS PREPARADAS -->
-    <div
-      id="modal-protocolos"
-      class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3"
-    >
-      <div
-        class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
-      >
-        <div
-          class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between"
-        >
+    <div id="modal-protocolos" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
+      <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+        <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
           <div class="flex items-center gap-2.5">
-            <span
-              class="w-9 h-9 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-lg"
-            >
-              💉
-            </span>
+            <span class="w-9 h-9 rounded-lg bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-lg">💉</span>
             <div>
-              <h3 class="font-bold text-base leading-tight">
-                Protocolos y Jeringas Preparadas
-              </h3>
-              <p class="text-xs text-slate-300">
-                Selecciona el corral destino, arete(s) y acumula uno o varios tratamientos en el vale
-              </p>
+              <h3 class="font-bold text-base leading-tight">Protocolos y Jeringas Preparadas</h3>
+              <p class="text-xs text-slate-300">Selecciona el corral destino, arete(s) y acumula uno o varios tratamientos en el vale</p>
             </div>
           </div>
-          <button
-            type="button"
-            onclick="cerrarModalProtocolos()"
-            class="text-slate-300 hover:text-white px-2 py-1 text-lg font-bold cursor-pointer"
-          >
-            ✕
-          </button>
+          <button type="button" onclick="cerrarModalProtocolos()" class="text-slate-300 hover:text-white px-2 py-1 text-lg font-bold cursor-pointer">✕</button>
         </div>
 
         <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50 flex gap-2">
-          <button
-            type="button"
-            id="tab-btn-usar-protocolo"
-            onclick="cambiarTabProtocolo('usar')"
-            class="px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-indigo-600 text-indigo-700 bg-white cursor-pointer"
-          >
-            Usar / Imprimir Etiqueta
-          </button>
-          <button
-            type="button"
-            id="tab-btn-nuevo-protocolo"
-            onclick="cambiarTabProtocolo('nuevo')"
-            class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer"
-          >
-            + Crear / Editar Protocolo
-          </button>
+          <button type="button" id="tab-btn-usar-protocolo" onclick="cambiarTabProtocolo('usar')" class="px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-indigo-600 text-indigo-700 bg-white cursor-pointer">Usar / Imprimir Etiqueta</button>
+          <button type="button" id="tab-btn-nuevo-protocolo" onclick="cambiarTabProtocolo('nuevo')" class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer">+ Crear / Editar Protocolo</button>
         </div>
 
         <div class="p-5 overflow-y-auto flex-1 space-y-4">
           <div id="vista-protocolos-lista" class="space-y-4">
-            <div
-              class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200"
-            >
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-indigo-50/70 p-3 rounded-xl border border-indigo-200">
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-indigo-950 uppercase mb-1"
-                >
-                  📍 Corral Destino
-                </label>
-                <select
-                  id="protocolo-destino-corral"
-                  onchange="sincronizarDestinoProtocoloEnVale(this.value)"
-                  class="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
-                >
+                <label class="block text-[11px] font-bold text-indigo-950 uppercase mb-1">📍 Corral Destino</label>
+                <select id="protocolo-destino-corral" onchange="sincronizarDestinoProtocoloEnVale(this.value)" class="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm font-bold text-slate-800 outline-none">
                   <option value="HOSPITAL">🏥 HOSPITAL</option>
                   <option value="PARIDAS">🐄 PARIDAS</option>
                   <option value="FRESCAS">🥛 FRESCAS</option>
                   <option value="CRIANZA">🐮 CRIANZA</option>
                 </select>
               </div>
-
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-indigo-950 uppercase mb-1"
-                >
-                  🐄 Arete(s) / Vaca(s)
-                </label>
-                <input
-                  type="text"
-                  id="protocolo-vacas-input"
-                  oninput="sincronizarVacasProtocoloEnVale(this.value)"
-                  placeholder="Ej. 4521, 8830"
-                  class="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+                <label class="block text-[11px] font-bold text-indigo-950 uppercase mb-1">🐄 Arete(s) / Vaca(s)</label>
+                <input type="text" id="protocolo-vacas-input" oninput="sincronizarVacasProtocoloEnVale(this.value)" placeholder="Ej. 4521, 8830" class="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm font-bold text-slate-800 outline-none" />
               </div>
-
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-slate-600 uppercase mb-1"
-                >
-                  Buscar Protocolo
-                </label>
-                <input
-                  type="text"
-                  id="filtro-protocolos"
-                  oninput="filtrarListaProtocolos()"
-                  placeholder="Ej. AR1, P1, PROT-001..."
-                  class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+                <label class="block text-[11px] font-bold text-slate-600 uppercase mb-1">Buscar Protocolo</label>
+                <input type="text" id="filtro-protocolos" oninput="filtrarListaProtocolos()" placeholder="Ej. AR1, P1, PROT-001..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm outline-none" />
               </div>
             </div>
 
-            <div
-              id="barra-resumen-vale-modal"
-              class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
-            >
-              <span
-                id="texto-resumen-vale-modal"
-                class="text-xs font-bold text-emerald-900"
-              ></span>
-              <button
-                type="button"
-                onclick="cerrarModalProtocolos()"
-                class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg cursor-pointer"
-              >
-                Ver Vale y Confirmar Salida →
-              </button>
+            <div id="barra-resumen-vale-modal" class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span id="texto-resumen-vale-modal" class="text-xs font-bold text-emerald-900"></span>
+              <button type="button" onclick="cerrarModalProtocolos()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg cursor-pointer">Ver Vale y Confirmar Salida →</button>
             </div>
 
-            <div
-              id="contenedor-lista-protocolos"
-              class="grid grid-cols-1 md:grid-cols-2 gap-3"
-            ></div>
+            <div id="contenedor-lista-protocolos" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
           </div>
 
           <div id="vista-protocolos-form" class="hidden space-y-4">
             <input type="hidden" id="prot-edit-id" value="" />
-
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1"
-                  >Código de Barras *</label
-                >
+                <label class="block text-xs font-bold text-slate-700 mb-1">Código de Barras *</label>
                 <div class="flex gap-1.5">
-                  <input
-                    type="text"
-                    id="prot-codigo"
-                    placeholder="PROT-001"
-                    class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono uppercase focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onclick="generarCodigoProtocoloAuto()"
-                    title="Generar código"
-                    class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer"
-                  >
-                    Auto
-                  </button>
+                  <input type="text" id="prot-codigo" placeholder="PROT-001" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono uppercase outline-none" />
+                  <button type="button" onclick="generarCodigoProtocoloAuto()" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer">Auto</button>
                 </div>
               </div>
-
               <div class="sm:col-span-2">
-                <label class="block text-xs font-bold text-slate-700 mb-1"
-                  >Nombre del Protocolo *</label
-                >
-                <input
-                  type="text"
-                  id="prot-nombre"
-                  placeholder="Ej. Protocolo Metritis / Jeringa Secado"
-                  class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                />
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nombre del Protocolo *</label>
+                <input type="text" id="prot-nombre" placeholder="Ej. Protocolo Metritis / Jeringa Secado" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none" />
               </div>
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1"
-                >Descripción / Indicaciones (Opcional)</label
-              >
-              <input
-                type="text"
-                id="prot-descripcion"
-                placeholder="Ej. 1 jeringa 20ml + 1 aguja 18G + 15ml antibiótico"
-                class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-              />
+              <label class="block text-xs font-bold text-slate-700 mb-1">Descripción / Indicaciones (Opcional)</label>
+              <input type="text" id="prot-descripcion" placeholder="Ej. 1 jeringa 20ml + 1 aguja 18G + 15ml antibiótico" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none" />
             </div>
 
-            <div
-              class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-            >
-              <div
-                class="text-xs font-bold text-slate-700 uppercase tracking-wide"
-              >
-                Insumos por 1 Dosis / Jeringa
-              </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Insumos por 1 Dosis / Jeringa</div>
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div class="sm:col-span-7">
-                  <input
-                    type="text"
-                    id="prot-insumo-codigo"
-                    list="datalist-productos-protocolo"
-                    onkeydown="
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        agregarInsumoTemporalProtocolo();
-                      }
-                    "
-                    placeholder="Escanea o escribe código de barras del insumo..."
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
+                  <input type="text" id="prot-insumo-codigo" list="datalist-productos-protocolo" onkeydown="if (event.key === 'Enter') { event.preventDefault(); agregarInsumoTemporalProtocolo(); }" placeholder="Escanea o escribe código de barras del insumo..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm outline-none" />
                   <datalist id="datalist-productos-protocolo"></datalist>
                 </div>
                 <div class="sm:col-span-3">
-                  <input
-                    type="number"
-                    id="prot-insumo-cantidad"
-                    step="0.001"
-                    min="0.001"
-                    value="1"
-                    onkeydown="
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        agregarInsumoTemporalProtocolo();
-                      }
-                    "
-                    placeholder="Cant. (pzas o ml)"
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-indigo-500 outline-none"
-                  />
+                  <input type="number" id="prot-insumo-cantidad" step="0.001" min="0.001" value="1" onkeydown="if (event.key === 'Enter') { event.preventDefault(); agregarInsumoTemporalProtocolo(); }" placeholder="Cant." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm outline-none" />
                 </div>
                 <div class="sm:col-span-2">
-                  <button
-                    type="button"
-                    onclick="agregarInsumoTemporalProtocolo()"
-                    class="w-full h-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-semibold cursor-pointer"
-                  >
-                    + Agregar
-                  </button>
+                  <button type="button" onclick="agregarInsumoTemporalProtocolo()" class="w-full h-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-semibold cursor-pointer">+ Agregar</button>
                 </div>
               </div>
 
-              <div
-                class="overflow-x-auto bg-white rounded-lg border border-slate-200"
-              >
+              <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-100 text-slate-600 uppercase">
                     <tr>
@@ -622,32 +457,14 @@
                       <th class="px-3 py-2 text-center">Quitar</th>
                     </tr>
                   </thead>
-                  <tbody
-                    id="tbody-insumos-protocolo"
-                    class="divide-y divide-slate-100"
-                  ></tbody>
+                  <tbody id="tbody-insumos-protocolo" class="divide-y divide-slate-100"></tbody>
                 </table>
               </div>
             </div>
 
             <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onclick="
-                  resetFormProtocolo();
-                  cambiarTabProtocolo('usar');
-                "
-                class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onclick="guardarProtocoloFarmacia()"
-                class="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer"
-              >
-                Guardar Protocolo
-              </button>
+              <button type="button" onclick="resetFormProtocolo(); cambiarTabProtocolo('usar');" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer">Cancelar</button>
+              <button type="button" onclick="guardarProtocoloFarmacia()" class="px-5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm cursor-pointer">Guardar Protocolo</button>
             </div>
           </div>
         </div>
@@ -655,75 +472,30 @@
     </div>
 
     <!-- MODAL KITS DE VACUNACIÓN Y SECADO -->
-    <div
-      id="modal-vacunas"
-      class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3"
-    >
-      <div
-        class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
-      >
-        <div
-          class="px-5 py-4 bg-teal-950 text-white flex items-center justify-between"
-        >
+    <div id="modal-vacunas" class="fixed inset-0 z-50 hidden bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3">
+      <div class="bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]">
+        <div class="px-5 py-4 bg-teal-950 text-white flex items-center justify-between">
           <div class="flex items-center gap-2.5">
-            <span
-              class="w-9 h-9 rounded-lg bg-teal-500/20 text-teal-300 flex items-center justify-center text-lg"
-            >
-              🐄
-            </span>
+            <span class="w-9 h-9 rounded-lg bg-teal-500/20 text-teal-300 flex items-center justify-center text-lg">🐄</span>
             <div>
-              <h3 class="font-bold text-base leading-tight">
-                Kits de Vacunación y Secado
-              </h3>
-              <p class="text-xs text-teal-200">
-                Calcula dosis fijas por vaca (ej. Covexin, Scor Boos, Virashild, Cepravin x4) y elige agujas/jeringas del médico
-              </p>
+              <h3 class="font-bold text-base leading-tight">Kits de Vacunación y Secado</h3>
+              <p class="text-xs text-teal-200">Calcula dosis fijas por vaca y elige agujas/jeringas del médico</p>
             </div>
           </div>
-          <button
-            type="button"
-            onclick="cerrarModalVacunas()"
-            class="text-teal-200 hover:text-white px-2 py-1 text-lg font-bold cursor-pointer"
-          >
-            ✕
-          </button>
+          <button type="button" onclick="cerrarModalVacunas()" class="text-teal-200 hover:text-white px-2 py-1 text-lg font-bold cursor-pointer">✕</button>
         </div>
 
         <div class="px-5 pt-3 border-b border-slate-200 bg-slate-50 flex gap-2">
-          <button
-            type="button"
-            id="tab-btn-usar-vacuna"
-            onclick="cambiarTabVacuna('usar')"
-            class="px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-teal-600 text-teal-800 bg-white cursor-pointer"
-          >
-            Aplicar Kit / Imprimir Etiqueta
-          </button>
-          <button
-            type="button"
-            id="tab-btn-nuevo-vacuna"
-            onclick="cambiarTabVacuna('nuevo')"
-            class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer"
-          >
-            + Crear / Editar Kit de Vacunas
-          </button>
+          <button type="button" id="tab-btn-usar-vacuna" onclick="cambiarTabVacuna('usar')" class="px-4 py-2 text-sm font-bold rounded-t-lg border-b-2 border-teal-600 text-teal-800 bg-white cursor-pointer">Aplicar Kit / Imprimir Etiqueta</button>
+          <button type="button" id="tab-btn-nuevo-vacuna" onclick="cambiarTabVacuna('nuevo')" class="px-4 py-2 text-sm font-semibold rounded-t-lg border-b-2 border-transparent text-slate-600 hover:text-slate-900 cursor-pointer">+ Crear / Editar Kit de Vacunas</button>
         </div>
 
         <div class="p-5 overflow-y-auto flex-1 space-y-4">
           <div id="vista-vacunas-lista" class="space-y-4">
-            <div
-              class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-teal-50/80 p-3.5 rounded-xl border border-teal-200"
-            >
+            <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 bg-teal-50/80 p-3.5 rounded-xl border border-teal-200">
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-teal-950 uppercase mb-1"
-                >
-                  📍 Corral / Área Destino
-                </label>
-                <select
-                  id="vacuna-destino-corral"
-                  onchange="sincronizarDestinoVacunaEnVale(this.value)"
-                  class="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg text-sm font-bold text-slate-800 focus:ring-2 focus:ring-teal-500 outline-none"
-                >
+                <label class="block text-[11px] font-bold text-teal-950 uppercase mb-1">📍 Corral / Área Destino</label>
+                <select id="vacuna-destino-corral" onchange="sincronizarDestinoVacunaEnVale(this.value)" class="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg text-sm font-bold text-slate-800 outline-none">
                   <option value="SECADO">🥛 SECADO</option>
                   <option value="CRIANZA">🐮 CRIANZA</option>
                   <option value="PARIDAS">🐄 PARIDAS</option>
@@ -731,222 +503,82 @@
                   <option value="HOSPITAL">🏥 HOSPITAL</option>
                 </select>
               </div>
-
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-teal-950 uppercase mb-1"
-                >
-                  🐄 Cantidad de Vacas *
-                </label>
-                <input
-                  type="number"
-                  id="vacuna-cantidad-vacas"
-                  min="1"
-                  step="1"
-                  value="1"
-                  oninput="actualizarCalculoVacunasEnVivo(this.value)"
-                  class="w-full px-3 py-2 bg-white border-2 border-teal-500 rounded-lg text-base font-extrabold text-teal-950 focus:ring-2 focus:ring-teal-500 outline-none"
-                />
+                <label class="block text-[11px] font-bold text-teal-950 uppercase mb-1">🐄 Cantidad de Vacas *</label>
+                <input type="number" id="vacuna-cantidad-vacas" min="1" step="1" value="1" oninput="actualizarCalculoVacunasEnVivo(this.value)" class="w-full px-3 py-2 bg-white border-2 border-teal-500 rounded-lg text-base font-extrabold text-teal-950 outline-none" />
               </div>
-
               <div class="sm:col-span-4">
-                <label
-                  class="block text-[11px] font-bold text-teal-950 uppercase mb-1"
-                >
-                  🩺 Médico / Responsable
-                </label>
-                <input
-                  type="text"
-                  id="vacuna-medico-input"
-                  oninput="sincronizarMedicoVacunaEnVale(this.value)"
-                  placeholder="Ej. MED ROBERTO"
-                  class="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg text-sm font-semibold uppercase text-slate-800 focus:ring-2 focus:ring-teal-500 outline-none"
-                />
+                <label class="block text-[11px] font-bold text-teal-950 uppercase mb-1">🩺 Médico / Responsable</label>
+                <input type="text" id="vacuna-medico-input" oninput="sincronizarMedicoVacunaEnVale(this.value)" placeholder="Ej. MED ROBERTO" class="w-full px-3 py-2 bg-white border border-teal-300 rounded-lg text-sm font-semibold uppercase text-slate-800 outline-none" />
               </div>
             </div>
 
-            <div
-              id="contenedor-lista-vacunas"
-              class="grid grid-cols-1 gap-3"
-            ></div>
+            <div id="contenedor-lista-vacunas" class="grid grid-cols-1 gap-3"></div>
 
-            <div
-              class="p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3"
-            >
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h4
-                    class="text-xs font-extrabold text-amber-950 uppercase tracking-wide"
-                  >
-                    💉 Consumibles Variables del Médico (Agujas y Jeringas)
-                  </h4>
-                  <p class="text-[11px] text-amber-800">
-                    Selecciona las medidas y cantidades exactas que pidió el médico para esta vacunación (opcional).
-                  </p>
-                </div>
+            <div class="p-4 rounded-xl bg-amber-50/70 border border-amber-300 space-y-3">
+              <div>
+                <h4 class="text-xs font-extrabold text-amber-950 uppercase tracking-wide">💉 Consumibles Variables del Médico (Agujas y Jeringas)</h4>
+                <p class="text-[11px] text-amber-800">Selecciona las medidas y cantidades exactas que pidió el médico (opcional).</p>
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div class="sm:col-span-7">
-                  <select
-                    id="vacuna-consumible-select"
-                    class="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm font-semibold text-slate-800 outline-none"
-                  >
+                  <select id="vacuna-consumible-select" class="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm font-semibold text-slate-800 outline-none">
                     <option value="">Selecciona aguja o jeringa...</option>
                   </select>
                 </div>
                 <div class="sm:col-span-3">
-                  <input
-                    type="number"
-                    id="vacuna-consumible-cant"
-                    min="1"
-                    step="1"
-                    value="1"
-                    placeholder="Piezas"
-                    class="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm font-bold text-center outline-none"
-                  />
+                  <input type="number" id="vacuna-consumible-cant" min="1" step="1" value="1" placeholder="Piezas" class="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm font-bold text-center outline-none" />
                 </div>
                 <div class="sm:col-span-2">
-                  <button
-                    type="button"
-                    onclick="agregarConsumibleVacuna()"
-                    class="w-full h-full py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer"
-                  >
-                    + Agregar
-                  </button>
+                  <button type="button" onclick="agregarConsumibleVacuna()" class="w-full h-full py-2 px-3 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold cursor-pointer">+ Agregar</button>
                 </div>
               </div>
-
-              <div
-                id="lista-consumibles-vacuna-seleccionados"
-                class="space-y-1.5"
-              ></div>
+              <div id="lista-consumibles-vacuna-seleccionados" class="space-y-1.5"></div>
             </div>
 
-            <div
-              id="barra-resumen-vacunas-modal"
-              class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2"
-            >
-              <span
-                id="texto-resumen-vacunas-modal"
-                class="text-xs font-bold text-emerald-900"
-              ></span>
-              <button
-                type="button"
-                onclick="cerrarModalVacunas()"
-                class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg cursor-pointer"
-              >
-                Ver Vale y Confirmar Salida →
-              </button>
+            <div id="barra-resumen-vacunas-modal" class="hidden bg-emerald-50 border border-emerald-300 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <span id="texto-resumen-vacunas-modal" class="text-xs font-bold text-emerald-900"></span>
+              <button type="button" onclick="cerrarModalVacunas()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-1.5 rounded-lg cursor-pointer">Ver Vale y Confirmar Salida →</button>
             </div>
           </div>
 
           <div id="vista-vacunas-form" class="hidden space-y-4">
             <input type="hidden" id="vac-edit-id" value="" />
-
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
-                <label class="block text-xs font-bold text-slate-700 mb-1"
-                  >Código de Barras *</label
-                >
+                <label class="block text-xs font-bold text-slate-700 mb-1">Código de Barras *</label>
                 <div class="flex gap-1.5">
-                  <input
-                    type="text"
-                    id="vac-codigo"
-                    placeholder="VAC-001"
-                    class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono uppercase focus:ring-2 focus:ring-teal-500 outline-none"
-                  />
-                  <button
-                    type="button"
-                    onclick="generarCodigoVacunaAuto()"
-                    class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer"
-                  >
-                    Auto
-                  </button>
+                  <input type="text" id="vac-codigo" placeholder="VAC-001" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm font-mono uppercase outline-none" />
+                  <button type="button" onclick="generarCodigoVacunaAuto()" class="px-2.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg border border-slate-300 text-xs font-bold cursor-pointer">Auto</button>
                 </div>
               </div>
-
               <div class="sm:col-span-2">
-                <label class="block text-xs font-bold text-slate-700 mb-1"
-                  >Nombre del Kit de Vacunación *</label
-                >
-                <input
-                  type="text"
-                  id="vac-nombre"
-                  placeholder="Ej. VACUNACIÓN JUEVES / SECADO"
-                  class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-                />
+                <label class="block text-xs font-bold text-slate-700 mb-1">Nombre del Kit de Vacunación *</label>
+                <input type="text" id="vac-nombre" placeholder="Ej. VACUNACIÓN JUEVES / SECADO" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none" />
               </div>
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1"
-                >Descripción / Esquema (Opcional)</label
-              >
-              <input
-                type="text"
-                id="vac-descripcion"
-                placeholder="Ej. 1 dosis Covexin, Scor Boos y Virashild + 4 jeringas Cepravin por vaca"
-                class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-              />
+              <label class="block text-xs font-bold text-slate-700 mb-1">Descripción / Esquema (Opcional)</label>
+              <input type="text" id="vac-descripcion" placeholder="Ej. 1 dosis Covexin, Scor Boos y Virashild" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm outline-none" />
             </div>
 
-            <div
-              class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3"
-            >
-              <div
-                class="text-xs font-bold text-slate-700 uppercase tracking-wide"
-              >
-                Biológicos / Secadores Fijos por Cada Vaca
-              </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+              <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Biológicos / Secadores Fijos por Cada Vaca</div>
               <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
                 <div class="sm:col-span-7">
-                  <input
-                    type="text"
-                    id="vac-insumo-codigo"
-                    list="datalist-productos-vacunas"
-                    onkeydown="
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        agregarInsumoTemporalVacuna();
-                      }
-                    "
-                    placeholder="Escanea o busca vacuna / secador..."
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-                  />
+                  <input type="text" id="vac-insumo-codigo" list="datalist-productos-vacunas" onkeydown="if (event.key === 'Enter') { event.preventDefault(); agregarInsumoTemporalVacuna(); }" placeholder="Escanea o busca vacuna / secador..." class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm outline-none" />
                   <datalist id="datalist-productos-vacunas"></datalist>
                 </div>
                 <div class="sm:col-span-3">
-                  <input
-                    type="number"
-                    id="vac-insumo-cantidad"
-                    step="0.001"
-                    min="0.001"
-                    value="1"
-                    onkeydown="
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        agregarInsumoTemporalVacuna();
-                      }
-                    "
-                    placeholder="Dosis / Vaca"
-                    class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-teal-500 outline-none"
-                  />
+                  <input type="number" id="vac-insumo-cantidad" step="0.001" min="0.001" value="1" onkeydown="if (event.key === 'Enter') { event.preventDefault(); agregarInsumoTemporalVacuna(); }" placeholder="Dosis / Vaca" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm outline-none" />
                 </div>
                 <div class="sm:col-span-2">
-                  <button
-                    type="button"
-                    onclick="agregarInsumoTemporalVacuna()"
-                    class="w-full h-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-semibold cursor-pointer"
-                  >
-                    + Agregar
-                  </button>
+                  <button type="button" onclick="agregarInsumoTemporalVacuna()" class="w-full h-full py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-sm font-semibold cursor-pointer">+ Agregar</button>
                 </div>
               </div>
 
-              <div
-                class="overflow-x-auto bg-white rounded-lg border border-slate-200"
-              >
+              <div class="overflow-x-auto bg-white rounded-lg border border-slate-200">
                 <table class="w-full text-left text-xs">
                   <thead class="bg-slate-100 text-slate-600 uppercase">
                     <tr>
@@ -956,39 +588,21 @@
                       <th class="px-3 py-2 text-center">Quitar</th>
                     </tr>
                   </thead>
-                  <tbody
-                    id="tbody-insumos-vacunas"
-                    class="divide-y divide-slate-100"
-                  ></tbody>
+                  <tbody id="tbody-insumos-vacunas" class="divide-y divide-slate-100"></tbody>
                 </table>
               </div>
             </div>
 
             <div class="flex justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onclick="
-                  resetFormVacuna();
-                  cambiarTabVacuna('usar');
-                "
-                class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer"
-              >
-                Cancelar
-              </button>
-              <button
-                type="button"
-                onclick="guardarKitVacunas()"
-                class="px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold shadow-sm cursor-pointer"
-              >
-                Guardar Kit de Vacunación
-              </button>
+              <button type="button" onclick="resetFormVacuna(); cambiarTabVacuna('usar');" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 text-sm font-semibold hover:bg-slate-50 cursor-pointer">Cancelar</button>
+              <button type="button" onclick="guardarKitVacunas()" class="px-5 py-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-bold shadow-sm cursor-pointer">Guardar Kit de Vacunación</button>
             </div>
           </div>
         </div>
       </div>
     </div>
 
-    <script type="module" src="./js/app.js?v=26"></script>
+    <script type="module" src="./js/app.js?v=30"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js");

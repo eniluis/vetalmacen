@@ -37,7 +37,6 @@ export const CORRALES_VACUNAS = [
   "HOSPITAL",
 ];
 
-// Estado compartido con protocolos y vacunas
 export const valeState = {
   modoPistoleoDirecto: false,
   destinoProtocoloSeleccionado: "HOSPITAL",
@@ -50,6 +49,36 @@ export const valeState = {
 };
 
 window.__pistoleoDirectoActivo = false;
+
+function refrescarIconos() {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    window.lucide.createIcons();
+  }
+}
+
+function destellarVisorEscaneo() {
+  const frame = document.getElementById("scanner-frame-wrapper");
+  if (!frame) return;
+  frame.classList.add("ring-4", "ring-emerald-400/60", "border-emerald-400");
+  setTimeout(() => {
+    frame.classList.remove("ring-4", "ring-emerald-400/60", "border-emerald-400");
+  }, 450);
+}
+
+function badgeAreaProducto(area, categoria = "") {
+  const a = String(area || "FARMACIA").toUpperCase();
+  const catTxt = categoria ? ` • ${categoria}` : "";
+  if (a === "ALMACEN") {
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">📦 ALMACÉN${catTxt}</span>`;
+  }
+  if (a === "MANTENIMIENTO") {
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900 border border-blue-200">🛠️ MANTENIMIENTO${catTxt}</span>`;
+  }
+  if (a === "LIMPIEZA") {
+    return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-cyan-100 text-cyan-900 border border-cyan-200">🧼 LIMPIEZA${catTxt}</span>`;
+  }
+  return `<span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">💊 FARMACIA${catTxt}</span>`;
+}
 
 export function agregarItemAlCarritoInterno(
   producto,
@@ -116,15 +145,43 @@ export function renderCarritoValeSalida() {
     if (inpModalVacas) inpModalVacas.value = "";
 
     box.innerHTML = `
-      <div class="bg-white p-5 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
-        🛒 <b>Vale de salida vacío:</b> Escanea un producto, protocolo (<code>PROT-XXX</code>) o kit de vacunas (<code>VAC-XXX</code>), o usa los botones <b>💉 Protocolos</b> / <b>🐄 Vacunación</b>.
+      <div class="bg-white p-5 rounded-2xl border-2 border-dashed border-slate-300 text-center text-sm text-slate-400 flex flex-col items-center gap-1.5">
+        <i data-lucide="shopping-cart" class="w-6 h-6 text-slate-300"></i>
+        <div>
+          <b>Vale de salida vacío:</b> Escanea un producto, protocolo (<code class="text-indigo-600 font-semibold">PROT-XXX</code>) o kit de vacunas (<code class="text-teal-700 font-semibold">VAC-XXX</code>), o usa <b>Protocolos</b> / <b>Vacunación</b>.
+        </div>
       </div>`;
+    refrescarIconos();
     return;
   }
 
   const esValeDeVacunas = valeState.vacunasCargadasEnVale.length > 0;
   const esValeDeProtocolos =
     !esValeDeVacunas && valeState.protocolosCargadosEnVale.length > 0;
+
+  const temaVale = esValeDeVacunas
+    ? {
+        borde: "border-teal-600",
+        header: "bg-teal-700",
+        btnVaciar: "bg-teal-800 hover:bg-teal-900",
+        btnConfirmar: "bg-emerald-600 hover:bg-emerald-700",
+        titulo: "Vale de Salida Múltiple — Jornada de Vacunación",
+      }
+    : esValeDeProtocolos
+      ? {
+          borde: "border-indigo-700",
+          header: "bg-indigo-800",
+          btnVaciar: "bg-indigo-900 hover:bg-indigo-950",
+          btnConfirmar: "bg-emerald-600 hover:bg-emerald-700",
+          titulo: "Vale de Salida Múltiple — Protocolo Cerrado",
+        }
+      : {
+          borde: "border-emerald-600",
+          header: "bg-emerald-700",
+          btnVaciar: "bg-emerald-800 hover:bg-emerald-900",
+          btnConfirmar: "bg-emerald-600 hover:bg-emerald-700",
+          titulo: "Vale de Salida Múltiple",
+        };
 
   const listaDestinos = esValeDeVacunas
     ? CORRALES_VACUNAS
@@ -144,178 +201,197 @@ export function renderCarritoValeSalida() {
     .join("");
 
   const badgeProtocolos = esValeDeVacunas
-    ? `<span class="text-xs bg-teal-100 text-teal-950 px-2.5 py-0.5 rounded-full font-bold ml-2">🐄 ${valeState.vacunasCargadasEnVale.join(" + ")}</span>`
+    ? `<span class="text-xs bg-white/15 text-white border border-white/25 px-2.5 py-0.5 rounded-full font-bold ml-1.5">🐄 ${valeState.vacunasCargadasEnVale.join(" + ")}</span>`
     : esValeDeProtocolos
-      ? `<span class="text-xs bg-indigo-100 text-indigo-900 px-2.5 py-0.5 rounded-full font-bold ml-2">💉 ${valeState.protocolosCargadosEnVale.join(" + ")}</span>`
+      ? `<span class="text-xs bg-white/15 text-white border border-white/25 px-2.5 py-0.5 rounded-full font-bold ml-1.5">🔒 Protocolo: ${valeState.protocolosCargadosEnVale.join(" + ")}</span>`
       : "";
 
   const filas = valeSalidaItems
-    .map(
-      (item, idx) => `
-      <div class="py-3 px-4 flex items-center justify-between gap-3 border-b border-slate-100 last:border-0 hover:bg-slate-50">
-        <div class="min-w-0 flex-1">
-          <div class="font-bold text-sm text-slate-900 truncate">${item.nombre}</div>
-          <div class="text-xs text-slate-500 font-mono">
-            ${item.codigo_barras} • Lote: ${item.numero_lote} • Disponible: ${item.existencia_actual}
+    .map((item, idx) =>
+      esValeDeProtocolos
+        ? `
+        <div class="bg-slate-50/90 border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-8 h-8 rounded-lg bg-slate-200/70 text-slate-600 flex items-center justify-center shrink-0">
+              <i data-lucide="lock" class="w-4 h-4"></i>
+            </div>
+            <div class="min-w-0">
+              <div class="font-bold text-sm text-slate-900 truncate">${item.nombre}</div>
+              <div class="text-xs text-slate-500 font-mono tabular-nums">
+                Lote: ${item.numero_lote} • Cantidad: <b>${item.cantidad} ${item.unidad_medida}</b>
+              </div>
+            </div>
           </div>
-        </div>
-        <div class="flex items-center gap-2">
-          <input type="number" step="0.01" min="0.01" max="${item.existencia_actual}"
-            value="${item.cantidad}" data-vale-idx="${idx}"
-            ${esValeDeProtocolos ? "disabled readonly" : ""}
-            class="inp-vale-cant w-24 text-right font-bold text-sm border border-slate-300 rounded-xl px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed" />
-          <span class="text-xs text-slate-500 w-16 truncate">${item.unidad_medida}</span>
-          ${
-            esValeDeProtocolos
-              ? `<span title="Protocolo cerrado (insumos exactos)" class="text-indigo-500 px-2.5 py-1.5 text-sm select-none">🔒</span>`
-              : `<button type="button" data-vale-del="${idx}"
-                  class="btn-vale-del text-red-600 hover:bg-red-50 rounded-xl px-2.5 py-1.5 font-bold text-sm">✕</button>`
-          }
-        </div>
-      </div>`,
+          <span class="shrink-0 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 px-3 py-1 rounded-full shadow-2xs">
+            <i data-lucide="lock" class="w-3 h-3 text-slate-500"></i>
+            <span>Bloqueado por Protocolo</span>
+          </span>
+        </div>`
+        : `
+        <div class="bg-slate-50/80 border border-slate-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="font-bold text-sm text-slate-900 truncate">${item.nombre}</div>
+            <div class="text-xs text-slate-500 font-mono tabular-nums">
+              ${item.codigo_barras} • Lote: ${item.numero_lote} • Disp: ${item.existencia_actual}
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <input type="number" step="0.01" min="0.01" max="${item.existencia_actual}"
+              value="${item.cantidad}" data-vale-idx="${idx}"
+              class="inp-vale-cant w-24 text-right font-bold text-sm tabular-nums border border-slate-300 bg-white rounded-xl px-2.5 py-1.5" />
+            <span class="text-xs text-slate-500 w-16 truncate">${item.unidad_medida}</span>
+            <button type="button" data-vale-del="${idx}"
+              class="btn-vale-del text-red-600 hover:bg-red-50 rounded-xl px-2.5 py-1.5 font-bold text-sm cursor-pointer">✕</button>
+          </div>
+        </div>`,
     )
     .join("");
 
+  const avisoCandadoProtocolo = esValeDeProtocolos
+    ? `<div class="pt-2 text-xs font-medium text-slate-500 flex items-center gap-1.5">
+        <i data-lucide="lock" class="w-3.5 h-3.5 text-slate-500 shrink-0"></i>
+        <span>Protocolo cerrado: no se pueden agregar productos extra ni editar cantidades individuales.</span>
+      </div>`
+    : "";
+
   const bloqueCamposDetalle = esValeDeVacunas
     ? `
-      <div>
-        <label class="block text-xs font-semibold text-slate-500 mb-1">
-          🐄 Jornada de Vacunación en este vale (Indicador fijo)
-        </label>
-        <div class="w-full rounded-xl border border-teal-200 bg-teal-50/90 px-3 py-2 text-xs font-bold text-teal-950 select-none flex items-center justify-between">
-          <span>Vacunación: ${valeState.vacunasCargadasEnVale.join(", ")}</span>
-          <span class="text-[10px] uppercase tracking-wider text-teal-700 bg-white px-2 py-0.5 rounded border border-teal-200">Kit Vacunas</span>
-        </div>
-      </div>
-
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-bold text-teal-900 mb-1">
-            🐄 Total Vacas / Lote Atendido *
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Total Vacas / Lote Atendido *
           </label>
           <input id="vale-vacas" type="text" required
             placeholder="Ej. 20 vacas"
             value="${valeState.vacasProtocoloSeleccionadas || `${valeState.cantidadVacasJornada} vacas`}"
-            class="w-full rounded-xl border border-teal-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none" />
+            class="w-full rounded-xl border border-teal-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 focus:border-teal-600 focus:outline-none" />
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">
-            🩺 Nombre del Médico *
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Médico Responsable *
           </label>
           <input id="vale-medico" type="text" required
             placeholder="Ej. MED ROBERTO"
             value="${valeState.ultimoMedicoCapturado}"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Detalle</label>
+        <div class="w-full rounded-xl border border-teal-200 bg-teal-50/70 px-3 py-2 text-xs font-bold text-teal-950 select-none">
+          Vacunación: ${valeState.vacunasCargadasEnVale.join(", ")} • Corral ${valeState.destinoVacunaSeleccionado}
         </div>
       </div>
     `
     : esValeDeProtocolos
       ? `
-      <div>
-        <label class="block text-xs font-semibold text-slate-500 mb-1">
-          💉 Protocolo(s) en este vale (Indicador fijo)
-        </label>
-        <div class="w-full rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-2 text-xs font-bold text-indigo-950 select-none flex items-center justify-between">
-          <span>Protocolos: ${valeState.protocolosCargadosEnVale.join(", ")}</span>
-          <span class="text-[10px] uppercase tracking-wider text-indigo-600 bg-white px-2 py-0.5 rounded border border-indigo-200">Solo lectura</span>
-        </div>
-      </div>
-
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-bold text-indigo-900 mb-1">
-            🐄 Número de Vaca(s) / Arete(s) *
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Vaca(s) / Arete(s) *
           </label>
           <input id="vale-vacas" type="text" required
             placeholder="Ej. 4521, 8830"
             value="${valeState.vacasProtocoloSeleccionadas}"
-            class="w-full rounded-xl border border-indigo-300 bg-white px-3 py-2.5 text-sm font-bold text-slate-900 focus:border-indigo-600 focus:outline-none" />
+            class="w-full rounded-xl border border-indigo-300 bg-white px-3 py-2 text-sm font-extrabold text-slate-900 focus:border-indigo-600 focus:outline-none" />
         </div>
         <div>
-          <label class="block text-xs font-bold text-slate-700 mb-1">
-            🩺 Nombre del Médico *
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Médico Responsable *
           </label>
           <input id="vale-medico" type="text" required
             placeholder="Ej. MED ROBERTO"
             value="${valeState.ultimoMedicoCapturado}"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-extrabold text-slate-900 uppercase focus:border-emerald-600 focus:outline-none" />
+        </div>
+      </div>
+
+      <div>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Detalle</label>
+        <div class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 select-none">
+          Protocolos: ${valeState.protocolosCargadosEnVale.join(", ")} • Corral ${valeState.destinoProtocoloSeleccionado}
         </div>
       </div>
     `
       : `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">
-            🐄 Vaca(s) / Arete(s) (Opcional)
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Vaca(s) / Arete(s) (Opcional)
           </label>
           <input id="vale-vacas" type="text"
             placeholder="Ej. 4521"
             value="${valeState.vacasProtocoloSeleccionadas}"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
         </div>
         <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">
-            🩺 Médico / Responsable (Opcional)
+          <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+            Médico / Responsable (Opcional)
           </label>
           <input id="vale-medico" type="text"
             placeholder="Ej. MED ROBERTO"
             value="${valeState.ultimoMedicoCapturado}"
-            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm uppercase" />
+            class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm uppercase" />
         </div>
       </div>
 
       <div>
-        <label class="block text-xs font-semibold text-slate-600 mb-1">Detalle / Corral / Observación</label>
+        <label class="block text-[11px] font-semibold text-slate-500 mb-1">Detalle / Corral / Observación</label>
         <input id="vale-motivo" type="text" placeholder="Ej. Corral 4 / Entrega urgente"
-          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm" />
+          class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
       </div>
     `;
 
   box.innerHTML = `
-    <div class="bg-white rounded-2xl shadow-md border-2 border-emerald-500 overflow-hidden">
-      <div class="bg-emerald-600 text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-        <div class="flex flex-wrap items-center">
-          <span class="font-bold text-base">🛒 Vale de Salida Múltiple (${valeSalidaItems.length} producto${valeSalidaItems.length === 1 ? "" : "s"})</span>
+    <div class="bg-white rounded-2xl shadow-md border-2 ${temaVale.borde} overflow-hidden">
+      <div class="${temaVale.header} text-white px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <i data-lucide="shopping-cart" class="w-4 h-4"></i>
+          <span class="font-bold text-sm sm:text-base">${temaVale.titulo}</span>
           ${badgeProtocolos}
         </div>
         <div class="flex items-center gap-2">
           ${
             esValeDeVacunas
-              ? `<button type="button" onclick="abrirModalVacunas()" class="text-xs bg-teal-700 hover:bg-teal-800 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+              ? `<button type="button" onclick="abrirModalVacunas()" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
                   + Ajustar Vacunas / Agujas
                 </button>`
               : esValeDeProtocolos
-                ? `<button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
+                ? `<button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-white/15 hover:bg-white/25 px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
                     + Agregar otro protocolo
                   </button>`
                 : ""
           }
-          <button type="button" id="btn-vaciar-vale" class="text-xs bg-emerald-700 hover:bg-emerald-800 px-3 py-1.5 rounded-lg font-semibold">
+          <button type="button" id="btn-vaciar-vale" class="text-xs ${temaVale.btnVaciar} px-3 py-1.5 rounded-lg font-semibold cursor-pointer">
             Vaciar lista
           </button>
         </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12">
-        <div class="lg:col-span-7 max-h-80 overflow-y-auto divide-y divide-slate-100 border-b lg:border-b-0 lg:border-r border-slate-200">
-          ${filas}
+        <div class="lg:col-span-7 p-4 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-200">
+          <div class="max-h-80 overflow-y-auto space-y-2">
+            ${filas}
+          </div>
+          ${avisoCandadoProtocolo}
         </div>
 
-        <form id="form-confirmar-vale-multiple" class="lg:col-span-5 p-5 bg-slate-50 flex flex-col justify-between gap-4">
+        <form id="form-confirmar-vale-multiple" class="lg:col-span-5 p-4 sm:p-5 bg-slate-50/70 flex flex-col justify-between gap-4">
           <div class="space-y-3">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">Tipo de Salida</label>
-                <select id="vale-tipo" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
+                <label class="block text-[11px] font-semibold text-slate-500 mb-1">Tipo de Salida</label>
+                <select id="vale-tipo" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800">
                   <option value="SALIDA">Salida / Consumo Interno</option>
                   <option value="MERMA">Merma / Caducado</option>
                 </select>
               </div>
               <div>
-                <label class="block text-xs font-semibold text-slate-600 mb-1">
-                  ${esValeDeVacunas ? "Corral Destino (Vacunación)" : esValeDeProtocolos ? "Corral Destino (Protocolos)" : "Área Destino"}
+                <label class="block text-[11px] font-semibold text-slate-500 mb-1">
+                  ${esValeDeVacunas ? "Corral Destino" : esValeDeProtocolos ? "Corral Destino" : "Área Destino"}
                 </label>
-                <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold">
+                <select id="vale-destino-area" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-800">
                   ${opcionesDestino}
                 </select>
               </div>
@@ -325,13 +401,16 @@ export function renderCarritoValeSalida() {
           </div>
 
           <button type="submit" id="btn-confirmar-vale-submit"
-            class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl text-sm shadow-sm">
-            ✅ Confirmar Salida de ${valeSalidaItems.length} Producto(s)
+            class="w-full ${temaVale.btnConfirmar} text-white font-bold py-3 rounded-xl text-sm shadow-sm cursor-pointer flex items-center justify-center gap-2">
+            <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+            <span>Confirmar Salida de ${valeSalidaItems.length} Producto(s)${esValeDeProtocolos ? " (Protocolo)" : ""}</span>
           </button>
         </form>
       </div>
     </div>
   `;
+
+  refrescarIconos();
 
   if (esValeDeVacunas) {
     const selDest = document.getElementById("vale-destino-area");
@@ -484,71 +563,125 @@ export function renderCarritoValeSalida() {
 }
 
 export function renderVistaEscaner(container) {
-  const areaNombre =
-    AREA_NAMES[state.activeAreaFilter] || state.activeAreaFilter;
+  const areaCorta =
+    state.activeAreaFilter === "FARMACIA"
+      ? "Farmacia"
+      : state.activeAreaFilter === "ALMACEN"
+        ? "Almacén"
+        : state.activeAreaFilter === "MANTENIMIENTO"
+          ? "Mantenimiento"
+          : state.activeAreaFilter === "LIMPIEZA"
+            ? "Limpieza"
+            : "Todas";
+
   container.innerHTML = `
-    <div class="space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div class="lg:col-span-5 space-y-4">
-          <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
-            <div class="flex flex-wrap items-center justify-between mb-3 gap-2">
-              <div>
-                <h2 class="font-bold text-slate-800">Lector de Código</h2>
-                <span class="text-[11px] text-emerald-700 font-semibold">${areaNombre}</span>
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer">
-                  💉 Protocolos
-                </button>
-                <button type="button" onclick="abrirModalVacunas()" class="text-xs bg-teal-600 hover:bg-teal-700 text-white px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer">
-                  🐄 Vacunación
-                </button>
-                <button id="btn-toggle-cam" class="text-xs bg-emerald-600 text-white px-2.5 py-1.5 rounded-lg font-medium">
-                  Cámara
-                </button>
-              </div>
+    <div class="space-y-5">
+      <!-- FILA SUPERIOR 50% / 50% IGUAL AL DISEÑO OBJETIVO -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+        
+        <!-- TARJETA IZQUIERDA: LECTOR DE CÓDIGO DE BARRAS -->
+        <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200 flex flex-col justify-between gap-3.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h2 class="font-extrabold text-base text-slate-900">Lector de Código de Barras</h2>
+              <span class="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                Lector Listo • ${areaCorta}
+              </span>
             </div>
 
-            <label for="chk-pistoleo-directo" class="mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition ${valeState.modoPistoleoDirecto ? "bg-amber-50 border-amber-400 text-amber-950" : "bg-slate-50 border-slate-200 text-slate-700"}">
-              <div class="flex items-center gap-2">
-                <input id="chk-pistoleo-directo" type="checkbox" ${valeState.modoPistoleoDirecto ? "checked" : ""}
-                  class="w-4 h-4 accent-emerald-600 rounded cursor-pointer" />
-                <div>
-                  <span class="text-xs font-bold block leading-tight">⚡ Pistoleo directo (+1 al vale)</span>
-                  <span class="text-[10px] text-slate-500">Cada escaneo agrega 1 pza sin dar clic en Agregar</span>
-                </div>
-              </div>
-              <span id="badge-pistoleo-estado" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${valeState.modoPistoleoDirecto ? "bg-amber-400 text-slate-950" : "bg-slate-200 text-slate-600"}">
-                ${valeState.modoPistoleoDirecto ? "ACTIVO" : "OFF"}
+            <!-- Interruptor compacto Pistoleo Directo en cabecera -->
+            <label for="chk-pistoleo-directo" title="Cada escaneo agrega +1 pieza directo al vale" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border cursor-pointer transition text-xs font-bold ${valeState.modoPistoleoDirecto ? "bg-amber-50 border-amber-400 text-amber-950" : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"}">
+              <input id="chk-pistoleo-directo" type="checkbox" ${valeState.modoPistoleoDirecto ? "checked" : ""} class="sr-only" />
+              <i data-lucide="zap" class="w-3.5 h-3.5 ${valeState.modoPistoleoDirecto ? "text-amber-500 fill-amber-400" : "text-slate-400"}"></i>
+              <span>Pistoleo Directo</span>
+              <span id="badge-pistoleo-estado" class="text-[10px] font-extrabold px-1.5 py-0.2 rounded ${valeState.modoPistoleoDirecto ? "bg-amber-400 text-slate-950" : "bg-slate-200 text-slate-600"}">
+                ${valeState.modoPistoleoDirecto ? "[ON]" : "[OFF]"}
               </span>
             </label>
-            
-            <div id="reader" class="w-full overflow-hidden rounded-xl bg-slate-900 min-h-[180px] flex items-center justify-center text-slate-400 text-xs text-center px-4">
-              Cámara en espera (en PC usa tu pistola láser directo)
+          </div>
+          
+          <!-- Visor Activo con Esquinas Iluminadas -->
+          <div id="scanner-frame-wrapper" class="relative rounded-2xl overflow-hidden bg-slate-950 border-2 border-slate-800 transition-all">
+            <span class="pointer-events-none absolute top-3 left-3 w-6 h-6 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-lg z-10"></span>
+            <span class="pointer-events-none absolute top-3 right-3 w-6 h-6 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-lg z-10"></span>
+            <span class="pointer-events-none absolute bottom-3 left-3 w-6 h-6 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-lg z-10"></span>
+            <span class="pointer-events-none absolute bottom-3 right-3 w-6 h-6 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-lg z-10"></span>
+
+            <div id="reader" class="w-full min-h-[195px] flex flex-col items-center justify-center text-slate-300 text-xs text-center px-6 gap-2.5">
+              <div class="w-11 h-11 rounded-2xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <i data-lucide="scan-barcode" class="w-6 h-6"></i>
+              </div>
+              <div>
+                <div class="font-bold text-slate-100 text-sm">Lector Óptico / Pistola Láser Activa</div>
+                <div class="text-[11px] text-slate-400 mt-1 bg-slate-900/90 border border-slate-800 px-3 py-1 rounded-full inline-block">
+                  Enfoque automático activo • Acerque código o use pistola láser
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Fila inferior: Cámara + Buscador + Protocolos / Vacunas -->
+          <div class="space-y-2">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <button id="btn-toggle-cam" type="button" class="shrink-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition">
+                <i data-lucide="camera" class="w-4 h-4 text-emerald-600"></i>
+                <span>Cámara</span>
+              </button>
+
+              <form id="form-buscar-nombre" class="flex-1 flex gap-1.5 min-w-0">
+                <div class="relative flex-1 min-w-0">
+                  <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+                  <input id="input-buscar-nombre" type="text" placeholder="Buscar por Nombre (PROT / VAC)..." 
+                    class="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs sm:text-sm focus:border-emerald-600 focus:outline-none" />
+                </div>
+                <button type="submit" class="bg-slate-900 hover:bg-slate-800 text-white px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0">
+                  Buscar
+                </button>
+              </form>
             </div>
 
-            <form id="form-buscar-nombre" class="mt-4 flex gap-2">
-              <input id="input-buscar-nombre" type="text" placeholder="Buscar producto, PROT-... o VAC-..." 
-                class="flex-1 rounded-xl border border-slate-300 px-3 py-2.5 text-sm focus:border-emerald-600 focus:outline-none" />
-              <button type="submit" class="bg-slate-800 text-white px-4 py-2.5 rounded-xl text-sm font-medium">
-                Buscar
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" onclick="abrirModalProtocolos()" class="text-xs bg-indigo-50/80 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 px-3 py-2 rounded-xl font-bold cursor-pointer flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="syringe" class="w-3.5 h-3.5 text-indigo-600"></i>
+                <span>💉 Protocolos</span>
               </button>
-            </form>
-            <div id="search-suggestions" class="mt-2 space-y-1"></div>
+              <button type="button" onclick="abrirModalVacunas()" class="text-xs bg-teal-50/80 hover:bg-teal-100 text-teal-800 border border-teal-200 px-3 py-2 rounded-xl font-bold cursor-pointer flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="shield-plus" class="w-3.5 h-3.5 text-teal-600"></i>
+                <span>🐄 Vacunación</span>
+              </button>
+            </div>
+
+            <div id="search-suggestions" class="space-y-1"></div>
           </div>
         </div>
 
-        <div id="scan-result-panel" class="lg:col-span-7">
-          <div class="bg-white p-8 rounded-2xl border border-dashed border-slate-300 text-center text-slate-400">
-            Escanea un código de barras con la cámara o pistola láser, o búscalo por nombre para agregarlo al vale de salida, dar entrada o hacer traspasos.
+        <!-- TARJETA DERECHA: DETALLES DEL PRODUCTO ESCANEADO -->
+        <div id="scan-result-panel" class="flex flex-col">
+          <div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200 flex-1 flex flex-col justify-between">
+            <div class="border-b border-slate-100 pb-3">
+              <h2 class="font-extrabold text-base text-slate-900">Detalles del Producto Escaneado</h2>
+            </div>
+            <div class="flex-1 flex flex-col items-center justify-center text-center text-slate-400 py-8 gap-2">
+              <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center">
+                <i data-lucide="package-search" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-bold text-slate-600">Esperando escaneo o búsqueda</p>
+              <p class="text-xs max-w-sm text-slate-400">
+                Escanea un código de barras con la cámara o pistola láser, o búscalo por nombre para agregarlo al vale de salida, dar entrada o hacer traspasos.
+              </p>
+            </div>
           </div>
         </div>
+
       </div>
 
+      <!-- FILA INFERIOR ANCHO COMPLETO: VALE DE SALIDA MÚLTIPLE -->
       <div id="vale-carrito-container" class="w-full"></div>
     </div>
   `;
 
+  refrescarIconos();
   renderCarritoValeSalida();
 
   const chkPistoleo = document.getElementById("chk-pistoleo-directo");
@@ -559,21 +692,21 @@ export function renderVistaEscaner(container) {
       const badge = document.getElementById("badge-pistoleo-estado");
       const label = chkPistoleo.closest("label");
       if (valeState.modoPistoleoDirecto) {
-        badge.textContent = "ACTIVO";
+        badge.textContent = "[ON]";
         badge.className =
-          "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-slate-950";
+          "text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-amber-400 text-slate-950";
         label.className =
-          "mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition bg-amber-50 border-amber-400 text-amber-950";
+          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border cursor-pointer transition text-xs font-bold bg-amber-50 border-amber-400 text-amber-950";
         mostrarToast(
           "⚡ Pistoleo directo activado: cada escaneo sumará +1 al vale.",
           "info",
         );
       } else {
-        badge.textContent = "OFF";
+        badge.textContent = "[OFF]";
         badge.className =
-          "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-slate-200 text-slate-600";
+          "text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-slate-200 text-slate-600";
         label.className =
-          "mb-3 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border cursor-pointer transition bg-slate-50 border-slate-200 text-slate-700";
+          "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border cursor-pointer transition text-xs font-bold bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100";
       }
       document.getElementById("input-buscar-nombre")?.blur();
     });
@@ -584,13 +717,17 @@ export function renderVistaEscaner(container) {
     const scanner = appHooks.scanner;
     if (scanner && scanner.isCameraRunning) {
       await scanner.stopCamera();
-      btnCam.textContent = "Cámara";
-      btnCam.classList.replace("bg-red-600", "bg-emerald-600");
+      btnCam.innerHTML = `<i data-lucide="camera" class="w-4 h-4 text-emerald-600"></i><span>Cámara</span>`;
+      btnCam.className =
+        "shrink-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition";
+      refrescarIconos();
     } else if (scanner) {
       try {
         await scanner.startCamera("reader");
-        btnCam.textContent = "Detener";
-        btnCam.classList.replace("bg-emerald-600", "bg-red-600");
+        btnCam.innerHTML = `<i data-lucide="square" class="w-4 h-4"></i><span>Detener</span>`;
+        btnCam.className =
+          "shrink-0 bg-red-600 hover:bg-red-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition";
+        refrescarIconos();
       } catch (err) {
         mostrarToast(err.message, "error");
       }
@@ -644,7 +781,7 @@ export function renderVistaEscaner(container) {
           .map(
             (p) => `
           <button type="button" data-code="${p.codigo_barras}"
-            class="btn-sugerencia w-full text-left px-3 py-2 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 text-xs flex justify-between">
+            class="btn-sugerencia w-full text-left px-3 py-2 rounded-lg bg-slate-50 hover:bg-emerald-50 border border-slate-200 text-xs flex justify-between cursor-pointer">
             <span class="font-semibold text-slate-800">${p.nombre}</span>
             <span class="font-mono text-slate-500">${p.codigo_barras}</span>
           </button>`,
@@ -668,6 +805,8 @@ export function renderVistaEscaner(container) {
 }
 
 export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
+  destellarVisorEscaneo();
+
   if (
     window.__conteoRapidoActivo &&
     typeof window.__registrarEscaneoConteo === "function"
@@ -699,7 +838,7 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     if (cargado) {
       if (panel) {
         panel.innerHTML = `
-          <div class="bg-indigo-50 border border-indigo-200 p-6 rounded-2xl text-center space-y-1">
+          <div class="bg-indigo-50 border border-indigo-200 p-6 rounded-2xl text-center space-y-1 flex-1 flex flex-col justify-center">
             <div class="text-sm font-bold text-indigo-900">💉 Protocolo cargado al vale: ${codigoLimpio}</div>
             <div class="text-xs text-indigo-700">Corral: <b>${valeState.destinoProtocoloSeleccionado}</b> • Ingresa el arete de la(s) vaca(s) y el médico abajo.</div>
           </div>
@@ -755,13 +894,15 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
     await scanner.stopCamera();
     const btnCam = document.getElementById("btn-toggle-cam");
     if (btnCam) {
-      btnCam.textContent = "Cámara";
-      btnCam.classList.replace("bg-red-600", "bg-emerald-600");
+      btnCam.innerHTML = `<i data-lucide="camera" class="w-4 h-4 text-emerald-600"></i><span>Cámara</span>`;
+      btnCam.className =
+        "shrink-0 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 px-3.5 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition";
+      refrescarIconos();
     }
   }
 
   const panel = document.getElementById("scan-result-panel");
-  panel.innerHTML = `<div class="bg-white p-6 rounded-2xl shadow-sm text-center text-slate-500">Consultando código <b>${codigoBusqueda}</b>...</div>`;
+  panel.innerHTML = `<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200 flex-1 flex items-center justify-center text-slate-500 animate-pulse">Consultando código <b>${codigoBusqueda}</b>...</div>`;
 
   try {
     let producto = await buscarProductoPorCodigo(
@@ -821,7 +962,7 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       }
       state.selectedProduct = null;
       panel.innerHTML = `
-        <div class="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-center space-y-1">
+        <div class="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-center space-y-1 flex-1 flex flex-col justify-center">
           <div class="text-sm font-bold text-emerald-900">⚡ Agregado al vale: ${producto.nombre}</div>
           <div class="text-xs text-emerald-700">Sigue escaneando el siguiente producto con tu pistola láser...</div>
         </div>
@@ -839,6 +980,27 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
         ? Math.max(0, Number((maxVal - producto.stock_total).toFixed(3)))
         : 0;
 
+    let porcentajeBarra = 100;
+    if (maxVal > 0) {
+      porcentajeBarra = Math.min(
+        100,
+        Math.max(4, Math.round((producto.stock_total / maxVal) * 100)),
+      );
+    } else if (minVal > 0) {
+      porcentajeBarra = Math.min(
+        100,
+        Math.max(4, Math.round((producto.stock_total / (minVal * 2)) * 100)),
+      );
+    } else if (producto.stock_total <= 0) {
+      porcentajeBarra = 0;
+    }
+
+    const colorBarra = stockBajo
+      ? "bg-red-500"
+      : porcentajeBarra <= 45
+        ? "bg-amber-500"
+        : "bg-emerald-500";
+
     const whatsappUrl = generarUrlWhatsappReorden(
       producto,
       producto.stock_total,
@@ -848,7 +1010,7 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       ? producto.lotes
           .map(
             (l) =>
-              `<option value="${l.id_lote_interno}">Lote: ${l.numero_lote} | Cad: ${l.fecha_caducidad || "N/A"} | Disp: ${l.existencia_actual}</option>`,
+              `<option value="${l.id_lote_interno}">Lote: ${l.numero_lote} • Cad: ${l.fecha_caducidad || "N/A"} • Disp: ${l.existencia_actual} ${producto.unidad_medida}</option>`,
           )
           .join("")
       : `<option value="">Sin existencias en ${RANCH_NAMES[state.activeRanchId]}</option>`;
@@ -859,36 +1021,49 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       .join("");
 
     panel.innerHTML = `
-      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-        <div class="flex justify-between items-start border-b border-slate-100 pb-3">
-          <div>
-            <div class="flex items-center gap-2">
-                <span class="text-xs font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-600">${producto.codigo_barras}</span>
-                <span class="text-[11px] font-bold px-2 py-0.5 rounded ${producto.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : producto.area === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"}">${producto.area || "FARMACIA"}</span>
-                <button type="button" id="btn-reimprimir-scan" class="text-xs text-slate-500 hover:text-slate-900 underline">🖨️ Etiqueta</button>
-            </div>
-            <h3 class="text-xl font-bold text-slate-900 mt-1">${producto.nombre}</h3>
-            <p class="text-sm text-slate-500">${producto.principio_activo || "Sin principio activo"} • ${producto.categoria}</p>
+      <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200 flex-1 flex flex-col justify-between gap-3.5">
+        <div class="border-b border-slate-100 pb-2.5 flex items-center justify-between">
+          <h2 class="font-extrabold text-base text-slate-900">Detalles del Producto Escaneado</h2>
+          <button type="button" id="btn-reimprimir-scan" class="text-xs text-slate-500 hover:text-slate-900 inline-flex items-center gap-1 font-semibold cursor-pointer">
+            <i data-lucide="printer" class="w-3.5 h-3.5"></i> Etiqueta
+          </button>
+        </div>
+
+        <!-- Cabecera Producto -->
+        <div class="flex flex-wrap justify-between items-start gap-2">
+          <div class="min-w-0 flex-1">
+            <h3 class="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug">${producto.nombre}</h3>
+            <div class="text-xs font-mono text-slate-500 mt-0.5">${producto.codigo_barras}</div>
+            <p class="text-xs text-slate-600 mt-1">
+              <span class="font-semibold">Principio Activo:</span> ${producto.principio_activo || "N/A"}
+            </p>
           </div>
-          <div class="text-right">
-            <span class="text-xs text-slate-400 block">Stock en ${RANCH_NAMES[state.activeRanchId]}</span>
-            <span class="text-2xl font-extrabold ${stockBajo ? "text-red-600" : "text-emerald-600"}">
-              ${producto.stock_total} <small class="text-xs font-normal">${producto.unidad_medida}</small>
+          <div class="shrink-0">
+            ${badgeAreaProducto(producto.area, producto.categoria)}
+          </div>
+        </div>
+
+        <!-- Caja de Stock Total con Barra de Progreso (Estilo Mockup) -->
+        <div class="bg-slate-50/90 rounded-xl px-4 py-3 border border-slate-200/80 space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-extrabold text-slate-900 text-sm tabular-nums">
+              Stock Total: <span class="${stockBajo ? "text-red-600" : "text-slate-900"}">${producto.stock_total} ${producto.unidad_medida}</span>
             </span>
-            ${
-              !esSobrePedido
-                ? `<span class="text-[11px] text-slate-400 block">Mín: ${minVal}${maxVal > 0 ? ` • Máx: ${maxVal}` : ""}</span>`
-                : `<span class="text-[11px] text-slate-400 block">Sobre pedido</span>`
-            }
+            <span class="text-slate-500 font-semibold tabular-nums">
+              ${!esSobrePedido ? `Mín: ${minVal}${maxVal > 0 ? ` • Máx: ${maxVal}` : ""}` : "Sobre pedido"}
+            </span>
+          </div>
+          <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+            <div class="${colorBarra} h-full rounded-full transition-all duration-300" style="width: ${porcentajeBarra}%"></div>
           </div>
         </div>
 
         ${
           stockBajo
-            ? `<div class="bg-red-50 border border-red-200 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-red-700">⚠️ Stock en nivel mínimo (${minVal} ${producto.unidad_medida})${cantPedirScan > 0 ? ` • Pedir: <b>${cantPedirScan} ${producto.unidad_medida}</b>` : ""}</span>
+            ? `<div class="bg-red-50 border border-red-200 rounded-xl px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-red-700">⚠️ Stock bajo (${minVal} ${producto.unidad_medida})${cantPedirScan > 0 ? ` • Pedir: <b>${cantPedirScan}</b>` : ""}</span>
                 <a href="${whatsappUrl}" target="_blank" rel="noopener"
-                  class="inline-flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-semibold px-3 py-2 rounded-lg">
+                  class="inline-flex items-center justify-center gap-1.5 bg-green-600 hover:bg-green-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg">
                   📲 Pedir a ${COMPRAS_WHATSAPP.nombre}
                 </a>
               </div>`
@@ -896,57 +1071,69 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
         }
 
         <form id="form-movimiento-rapido" class="space-y-3">
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <div>
-              <label class="block text-xs font-semibold text-slate-500 mb-1">Operación</label>
-              <select id="mov-tipo" class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm font-medium">
-                <option value="VALE">🛒 Agregar a Vale de Salida</option>
-                <option value="TRASPASO">🚚 Traspaso a Otro Rancho</option>
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-500 mb-1">Lote (Prioridad FEFO)</label>
-              <select id="mov-lote" required class="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm">
-                ${opcionesLotes}
-              </select>
-            </div>
-            <div>
-              <label class="block text-xs font-semibold text-slate-500 mb-1">Cantidad (${producto.unidad_medida})</label>
-              <input id="mov-cantidad" type="number" step="0.01" min="0.01" required value="1"
-                class="w-full rounded-xl border border-emerald-500 bg-emerald-50/30 font-bold px-3 py-2.5 text-base" />
-            </div>
+          <!-- Selector de Lote a ancho completo -->
+          <div>
+            <select id="mov-lote" required class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs sm:text-sm font-medium text-slate-800">
+              ${opcionesLotes}
+            </select>
           </div>
 
-          <div id="box-destino-rancho" class="hidden grid grid-cols-1 md:grid-cols-2 gap-3 bg-emerald-50/60 p-3 rounded-xl border border-emerald-200">
+          <div id="box-destino-rancho" class="hidden grid grid-cols-1 md:grid-cols-2 gap-2.5 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
             <div>
-              <label class="block text-xs font-semibold text-emerald-800 mb-1">Rancho Destino *</label>
-              <select id="mov-rancho-destino" class="w-full rounded-xl border border-emerald-400 bg-white px-3 py-2 text-sm font-semibold">
+              <label class="block text-[11px] font-bold text-amber-900 mb-1">Rancho Destino *</label>
+              <select id="mov-rancho-destino" class="w-full rounded-xl border border-amber-400 bg-white px-2.5 py-1.5 text-xs font-semibold">
                 ${otrosRanchos}
               </select>
             </div>
             <div>
-              <label class="block text-xs font-semibold text-emerald-800 mb-1">Nota / Chofer (Opcional)</label>
+              <label class="block text-[11px] font-bold text-amber-900 mb-1">Nota / Chofer (Opcional)</label>
               <input id="mov-motivo" type="text" placeholder="Ej. Envío urgente"
-                class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm" />
+                class="w-full rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs" />
             </div>
           </div>
 
-          <div class="flex flex-wrap gap-3 pt-1">
+          <!-- Fila inferior: Operación + Stepper [- 1 +] + Botones -->
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <select id="mov-tipo" class="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-semibold text-slate-800">
+              <option value="VALE">🛒 Agregar a Vale de Salida</option>
+              <option value="TRASPASO">🚚 Traspaso a Otro Rancho</option>
+            </select>
+
+            <!-- Control Stepper de Cantidad -->
+            <div class="inline-flex items-center rounded-xl border border-slate-300 bg-white overflow-hidden">
+              <button type="button" id="btn-qty-minus" class="px-3 py-2 text-slate-600 hover:bg-slate-100 font-extrabold text-sm cursor-pointer">−</button>
+              <input id="mov-cantidad" type="number" step="0.01" min="0.01" required value="1"
+                class="w-20 text-center font-extrabold tabular-nums text-sm text-slate-900 py-2 focus:outline-none" />
+              <button type="button" id="btn-qty-plus" class="px-3 py-2 text-slate-600 hover:bg-slate-100 font-extrabold text-sm cursor-pointer">+</button>
+            </div>
+
             <button type="submit" id="btn-submit-mov" ${!producto.lotes.length ? "disabled" : ""} 
-              class="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-semibold py-3 rounded-xl text-sm">
-              + Agregar al Vale de Salida
+              class="flex-1 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm cursor-pointer whitespace-nowrap">
+              + Agregar al Vale
             </button>
+
             <button type="button" id="btn-sumar-lote" 
-              class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-4 py-3 rounded-xl text-sm">
-              + Entrada / Nuevo Lote
+              class="bg-slate-900 hover:bg-slate-800 text-white font-semibold px-3.5 py-2.5 rounded-xl text-xs sm:text-sm cursor-pointer whitespace-nowrap">
+              + Entrada
             </button>
           </div>
         </form>
       </div>
     `;
 
+    refrescarIconos();
+
+    const inpCant = document.getElementById("mov-cantidad");
+    document.getElementById("btn-qty-minus")?.addEventListener("click", () => {
+      const actual = Number(inpCant.value || 1);
+      if (actual > 1) inpCant.value = Number((actual - 1).toFixed(2));
+    });
+    document.getElementById("btn-qty-plus")?.addEventListener("click", () => {
+      const actual = Number(inpCant.value || 0);
+      inpCant.value = Number((actual + 1).toFixed(2));
+    });
+
     setTimeout(() => {
-      const inpCant = document.getElementById("mov-cantidad");
       if (inpCant && producto.lotes.length) {
         inpCant.focus();
         inpCant.select();
@@ -966,14 +1153,19 @@ export async function procesarCodigoEscaneado(codigo, source = "MANUAL") {
       });
 
     const selectTipo = document.getElementById("mov-tipo");
+    const btnSubmitMov = document.getElementById("btn-submit-mov");
     selectTipo.addEventListener("change", () => {
       const esTraspaso = selectTipo.value === "TRASPASO";
       document
         .getElementById("box-destino-rancho")
         .classList.toggle("hidden", !esTraspaso);
-      document.getElementById("btn-submit-mov").textContent = esTraspaso
-        ? "🚚 Ejecutar Traspaso entre Ranchos"
-        : "+ Agregar al Vale de Salida";
+      btnSubmitMov.textContent = esTraspaso
+        ? "🚚 Traspasar"
+        : "+ Agregar al Vale";
+      btnSubmitMov.classList.toggle("bg-amber-600", esTraspaso);
+      btnSubmitMov.classList.toggle("hover:bg-amber-700", esTraspaso);
+      btnSubmitMov.classList.toggle("bg-emerald-600", !esTraspaso);
+      btnSubmitMov.classList.toggle("hover:bg-emerald-700", !esTraspaso);
     });
 
     document
@@ -1113,7 +1305,9 @@ export function renderFormularioAltaOEntrada(
         ? "📦 Almacén"
         : state.activeAreaFilter === "MANTENIMIENTO"
           ? "🛠️ Mantenimiento"
-          : "🌐 Según Categoría";
+          : state.activeAreaFilter === "LIMPIEZA"
+            ? "🧼 Limpieza"
+            : "🌐 Según Categoría";
 
   const bloqueImportacionMasiva =
     !productoExistente && !codigoPrecargado
@@ -1124,14 +1318,14 @@ export function renderFormularioAltaOEntrada(
                     <h3 class="font-bold text-base text-slate-800">📥 Importación Masiva desde Excel (.xlsx / .csv)</h3>
                     <p class="text-xs text-slate-500">Carga decenas de productos y lotes de una sola vez al almacén destino seleccionado arriba.</p>
                 </div>
-                <button type="button" id="btn-descargar-plantilla-csv" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold px-3.5 py-2 rounded-xl">
+                <button type="button" id="btn-descargar-plantilla-csv" class="text-xs bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold px-3.5 py-2 rounded-xl cursor-pointer">
                     📊 Descargar Plantilla Excel (.xlsx)
                 </button>
             </div>
 
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
                 <input id="input-csv-masivo" type="file" accept=".xlsx,.xls,.csv" class="flex-1 text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-emerald-50 file:text-emerald-700 hover:file:bg-emerald-100" />
-                <button type="button" id="btn-ejecutar-importacion" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-5 py-2.5 rounded-xl">
+                <button type="button" id="btn-ejecutar-importacion" class="hidden bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-5 py-2.5 rounded-xl cursor-pointer">
                     Subir Filas al Inventario
                 </button>
             </div>
@@ -1160,7 +1354,7 @@ export function renderFormularioAltaOEntrada(
 
       <div id="barcode-preview-box" class="bg-slate-50 border border-slate-200 rounded-xl p-3 flex flex-col sm:flex-row items-center justify-between gap-3">
         <svg id="barcode-svg" class="max-h-16"></svg>
-        <button type="button" id="btn-imprimir-etiqueta" class="text-xs bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2.5 rounded-lg font-medium">
+        <button type="button" id="btn-imprimir-etiqueta" class="text-xs bg-slate-800 hover:bg-slate-900 text-white px-3.5 py-2.5 rounded-lg font-medium cursor-pointer">
           🖨️ Imprimir / Guardar Etiqueta
         </button>
       </div>
@@ -1231,12 +1425,14 @@ export function renderFormularioAltaOEntrada(
         </div>
       </div>
 
-      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl text-sm">
+      <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 rounded-xl text-sm cursor-pointer">
         Guardar y Sumar al Inventario
       </button>
     </form>
     ${bloqueImportacionMasiva}
   `;
+
+  refrescarIconos();
 
   if (window.JsBarcode && codigoInicial) {
     try {
@@ -1438,7 +1634,9 @@ export function renderFormularioAltaOEntrada(
                 ? "GENERAL"
                 : state.activeAreaFilter === "MANTENIMIENTO"
                   ? "REFACCIONES"
-                  : "ANTIBIOTICOS");
+                  : state.activeAreaFilter === "LIMPIEZA"
+                    ? "LIMPIEZA"
+                    : "ANTIBIOTICOS");
             filasParseadas.push({
               codigo_barras: cols[0] || `${generarCodigoInterno()}-${i}`,
               nombre: cols[1],

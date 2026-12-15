@@ -243,7 +243,38 @@ function imprimirReporteExistencias({
   `);
   win.document.close();
 }
+function obtenerBadgeAreaHtml(area) {
+  const a = String(area || "FARMACIA").toUpperCase();
+  if (a === "ALMACEN") {
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">ALMACÉN</span>';
+  }
+  if (a === "MANTENIMIENTO") {
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200">MANTENIMIENTO</span>';
+  }
+  if (a === "LIMPIEZA") {
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-cyan-50 text-cyan-800 border border-cyan-200">LIMPIEZA</span>';
+  }
+  return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#059669] border border-emerald-200">FARMACIA</span>';
+}
 
+function obtenerSemaforoFefo(fechaCaducidad, hoy) {
+  if (!fechaCaducidad) {
+    return '<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">N/A</span>';
+  }
+  const dias = Math.ceil(
+    (new Date(fechaCaducidad) - hoy) / (1000 * 60 * 60 * 24),
+  );
+  if (dias < 0) {
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-100 text-red-800 border border-red-200 tabular-nums"><span class="w-1.5 h-1.5 rounded-full bg-red-600"></span>Vencido • ${fechaCaducidad}</span>`;
+  }
+  if (dias <= 30) {
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-red-50 text-red-700 border border-red-200 tabular-nums"><span class="w-1.5 h-1.5 rounded-full bg-red-500"></span>${fechaCaducidad} • ${dias} d</span>`;
+  }
+  if (dias <= 90) {
+    return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200 tabular-nums"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>${fechaCaducidad} • ${dias} d</span>`;
+  }
+  return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#059669] border border-emerald-200 tabular-nums"><span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>${fechaCaducidad} • Vigente</span>`;
+}
 // ============================================================================
 // EXISTENCIAS + MODO CONTEO RÁPIDO GUIADO POR ESCÁNER
 // ============================================================================
@@ -281,61 +312,48 @@ export async function renderVistaExistencias(container) {
     });
 
     const hoy = new Date();
-    const filas = lotes
-      .map((l) => {
-        const prod = l.productos_almacen || {};
-        const nombreEscapado = (prod.nombre || "").replace(/"/g, '"');
-        let badgeCaducidad = `<span class="text-slate-500">${l.fecha_caducidad || "Sin caducidad"}</span>`;
-        if (l.fecha_caducidad) {
-          const dias = Math.ceil(
-            (new Date(l.fecha_caducidad) - hoy) / (1000 * 60 * 60 * 24),
-          );
-          if (dias < 0) {
-            badgeCaducidad = `<span class="bg-red-100 text-red-700 px-2 py-0.5 rounded font-semibold">Vencido (${l.fecha_caducidad})</span>`;
-          } else if (dias <= 30) {
-            badgeCaducidad = `<span class="bg-amber-100 text-amber-800 px-2 py-0.5 rounded font-semibold">Próx. (${l.fecha_caducidad})</span>`;
-          }
-        }
+   const filas = lotes
+  .map((l) => {
+    const prod = l.productos_almacen || {};
+    const areaLote = String(l.area || prod.area || "FARMACIA").toUpperCase();
+    const nombreEscapado = (prod.nombre || "").replace(/"/g, "&quot;");
+    const badgeCaducidad = obtenerSemaforoFefo(l.fecha_caducidad, hoy);
+    const badgeArea = obtenerBadgeAreaHtml(areaLote);
 
-        const badgeArea =
-          state.activeAreaFilter === "TODAS"
-            ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${l.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : l.area === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"} mr-1">${l.area || "FARMACIA"}</span>`
-            : "";
+    const btnAdminHtml = esAdmin
+      ? `
+          <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${areaLote}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
+            class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
+            ⚖️ Ajustar
+          </button>
+          <button type="button" data-code="${l.codigo_barras}"
+            class="btn-editar-prod text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-2 py-1 rounded-lg font-semibold">
+            ✏️ Editar
+          </button>
+        `
+      : "";
 
-        const btnAdminHtml = esAdmin
-          ? `
-              <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${l.area || "FARMACIA"}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
-                class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
-                ⚖️ Ajustar
-              </button>
-              <button type="button" data-code="${l.codigo_barras}"
-                class="btn-editar-prod text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-2 py-1 rounded-lg font-semibold">
-                ✏️ Editar
-              </button>
-            `
-          : "";
-
-        return `
-            <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}">
-              <td class="py-3 px-4 font-mono text-xs">${l.codigo_barras}</td>
-              <td class="py-3 px-4">
-                <div class="font-semibold text-slate-800">${badgeArea}${prod.nombre || ""}</div>
-                <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
-              </td>
-              <td class="py-3 px-4 text-xs">${l.numero_lote}</td>
-              <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
-              <td class="py-3 px-4 font-bold text-emerald-700">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
-              <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
-                <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
-                  class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
-                  🖨️ Etiqueta
-                </button>
-                ${btnAdminHtml}
-              </td>
-            </tr>
-          `;
-      })
-      .join("");
+    return `
+        <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}" data-area="${areaLote}">
+          <td class="py-3 px-4 font-mono text-xs tabular-nums">${l.codigo_barras}</td>
+          <td class="py-3 px-4">
+            <div class="font-semibold text-slate-800 flex flex-wrap items-center gap-1.5">${badgeArea}<span>${prod.nombre || ""}</span></div>
+            <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
+          </td>
+          <td class="py-3 px-4 text-xs font-mono">${l.numero_lote}</td>
+          <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
+          <td class="py-3 px-4 font-bold text-[#059669] tabular-nums">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
+          <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
+            <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
+              class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
+              🖨️ Etiqueta
+            </button>
+            ${btnAdminHtml}
+          </td>
+        </tr>
+      `;
+  })
+  .join("");
 
     const categoriasFiltro = CATEGORIAS_ALMACEN.filter(
       (c) =>

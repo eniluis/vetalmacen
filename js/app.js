@@ -51,9 +51,17 @@ appHooks.procesarCodigoEscaneado = procesarCodigoEscaneado;
 appHooks.evaluarCodigoParaEntrada = evaluarCodigoParaEntrada;
 appHooks.intentarSincronizarOffline = intentarSincronizarOffline;
 
+function refrescarIconos() {
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    window.lucide.createIcons();
+  }
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
   cargarColaOffline();
   configurarListenersRed();
+  actualizarEstadoRedUI();
+  refrescarIconos();
   await inicializarLogin();
 
   const sesion = restaurarSesion();
@@ -63,14 +71,40 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 });
 
+function actualizarEstadoRedUI() {
+  const online = navigator.onLine;
+  const pcBadge = document.getElementById("net-status-pc");
+  const mobBadge = document.getElementById("net-status-mob");
+
+  if (pcBadge) {
+    pcBadge.className = online
+      ? "inline-flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200"
+      : "inline-flex items-center gap-1.5 font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-300";
+    pcBadge.innerHTML = online
+      ? `<span class="w-2 h-2 rounded-full bg-emerald-500"></span> En línea`
+      : `<span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span> Modo Offline`;
+  }
+
+  if (mobBadge) {
+    mobBadge.className = online
+      ? "inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300"
+      : "inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/25 text-amber-300";
+    mobBadge.innerHTML = online
+      ? `<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Online`
+      : `<span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span> Offline`;
+  }
+}
+
 function configurarListenersRed() {
   window.addEventListener("online", async () => {
     state.isOnline = true;
+    actualizarEstadoRedUI();
     await intentarSincronizarOffline();
   });
 
   window.addEventListener("offline", () => {
     state.isOnline = false;
+    actualizarEstadoRedUI();
     mostrarToast("Modo sin conexión activado", "warning");
   });
 }
@@ -93,6 +127,9 @@ async function intentarSincronizarOffline() {
 
 async function inicializarLogin() {
   const selectRancho = document.getElementById("select-rancho");
+  const gridRanchos = document.getElementById("ranch-cards-grid");
+  const inputPin = document.getElementById("input-pin");
+  const dotsBox = document.getElementById("pin-dots-display");
   const formLogin = document.getElementById("login-form");
   const errorBox = document.getElementById("login-error");
 
@@ -104,18 +141,143 @@ async function inicializarLogin() {
     )
     .join("");
 
+  const metaRanchos = {
+    MATANUZKA: { sub: "Sede Principal", icon: "warehouse" },
+    EDEN: { sub: "Corrales y Ordeña", icon: "tractor" },
+    ESPERANZA: { sub: "Producción y Campo", icon: "sprout" },
+    ARADOS: { sub: "Crianza y Almacén", icon: "barn" },
+  };
+
+  const seleccionarRanchoCard = (idRancho) => {
+    selectRancho.value = idRancho;
+    gridRanchos?.querySelectorAll(".ranch-card-btn").forEach((btn) => {
+      const activo = btn.dataset.ranchoId === idRancho;
+      btn.className = activo
+        ? "ranch-card-btn relative text-left p-3 sm:p-3.5 rounded-2xl border-2 border-emerald-500 bg-emerald-50/70 shadow-sm transition cursor-pointer"
+        : "ranch-card-btn relative text-left p-3 sm:p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 transition cursor-pointer";
+      const chk = btn.querySelector(".ranch-check");
+      if (chk) chk.classList.toggle("hidden", !activo);
+    });
+  };
+
+  if (gridRanchos) {
+    gridRanchos.innerHTML = ranchos
+      .map((r) => {
+        const nombre = RANCH_NAMES[r.id_rancho] || r.nombre;
+        const meta = metaRanchos[r.id_rancho] || {
+          sub: "Almacén Operativo",
+          icon: "map-pin",
+        };
+        return `
+          <button
+            type="button"
+            data-rancho-id="${r.id_rancho}"
+            class="ranch-card-btn relative text-left p-3 sm:p-3.5 rounded-2xl border-2 border-slate-200 bg-white hover:border-slate-300 transition cursor-pointer"
+          >
+            <span class="ranch-check hidden absolute top-2.5 right-2.5 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center">
+              <i data-lucide="check" class="w-3 h-3"></i>
+            </span>
+            <div class="w-8 h-8 rounded-xl bg-emerald-100/80 text-emerald-700 flex items-center justify-center mb-2">
+              <i data-lucide="${meta.icon}" class="w-4 h-4"></i>
+            </div>
+            <div class="font-extrabold text-sm text-slate-900 leading-tight">${nombre}</div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${meta.sub}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    gridRanchos.querySelectorAll(".ranch-card-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        seleccionarRanchoCard(btn.dataset.ranchoId);
+      });
+    });
+
+    if (ranchos.length > 0) {
+      seleccionarRanchoCard(selectRancho.value || ranchos[0].id_rancho);
+    }
+    refrescarIconos();
+  }
+
+  const actualizarPuntosPin = () => {
+    const len = (inputPin.value || "").length;
+    const totalDots = Math.max(4, len);
+    if (!dotsBox) return;
+    dotsBox.innerHTML = Array.from({ length: totalDots })
+      .map((_, i) =>
+        i < len
+          ? `<span class="w-3.5 h-3.5 rounded-full bg-emerald-600 scale-110 shadow-xs transition-all"></span>`
+          : `<span class="w-3.5 h-3.5 rounded-full bg-slate-300 transition-all"></span>`,
+      )
+      .join("");
+  };
+
+  const agregarDigitoPin = (digito) => {
+    if ((inputPin.value || "").length >= 6) return;
+    inputPin.value = `${inputPin.value || ""}${digito}`;
+    errorBox.classList.add("hidden");
+    actualizarPuntosPin();
+  };
+
+  const borrarUltimoDigitoPin = () => {
+    inputPin.value = (inputPin.value || "").slice(0, -1);
+    actualizarPuntosPin();
+  };
+
+  const limpiarPin = () => {
+    inputPin.value = "";
+    errorBox.classList.add("hidden");
+    actualizarPuntosPin();
+  };
+
+  document.querySelectorAll(".pin-key-btn").forEach((btn) => {
+    btn.addEventListener("click", () => agregarDigitoPin(btn.dataset.digit));
+  });
+  document
+    .getElementById("btn-pin-backspace")
+    ?.addEventListener("click", borrarUltimoDigitoPin);
+  document
+    .getElementById("btn-pin-clear")
+    ?.addEventListener("click", limpiarPin);
+
+  document.addEventListener("keydown", (e) => {
+    const loginScreen = document.getElementById("login-screen");
+    if (!loginScreen || loginScreen.classList.contains("hidden")) return;
+    if (/^[0-9]$/.test(e.key)) {
+      e.preventDefault();
+      agregarDigitoPin(e.key);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      borrarUltimoDigitoPin();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      limpiarPin();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      formLogin.requestSubmit();
+    }
+  });
+
   formLogin.addEventListener("submit", async (e) => {
     e.preventDefault();
     errorBox.classList.add("hidden");
     const idRancho = selectRancho.value;
-    const pin = document.getElementById("input-pin").value;
+    const pin = inputPin.value;
+
+    if (!pin) {
+      errorBox.textContent = "Ingresa tu PIN de acceso.";
+      errorBox.classList.remove("hidden");
+      return;
+    }
 
     try {
       const sesion = await iniciarSesionConPin(idRancho, pin);
+      limpiarPin();
       mostrarApp(sesion);
     } catch (err) {
       errorBox.textContent = err.message;
       errorBox.classList.remove("hidden");
+      limpiarPin();
     }
   });
 }
@@ -126,13 +288,14 @@ function actualizarBadgesCabecera() {
     FARMACIA: "💊 Farmacia",
     ALMACEN: "📦 Almacén",
     MANTENIMIENTO: "🛠️ Mantenimiento",
+    LIMPIEZA: "🧼 Limpieza",
     TODAS: "🌐 Todas las Áreas",
   };
   const etiquetaArea =
     etiquetasArea[state.activeAreaFilter] || state.activeAreaFilter;
 
   document.getElementById("pc-rancho-badge").textContent =
-    `${nombreRancho} • ${etiquetaArea}`;
+    `📍 ${nombreRancho} • ${etiquetaArea}`;
   document.getElementById("mob-rancho-badge").textContent =
     `${nombreRancho} • ${etiquetaArea}`;
 }
@@ -141,7 +304,18 @@ async function mostrarApp(sesion) {
   document.getElementById("login-screen").classList.add("hidden");
   document.getElementById("app-shell").classList.remove("hidden");
 
+  const topbarDate = document.getElementById("pc-topbar-date");
+  if (topbarDate) {
+    topbarDate.textContent = new Date().toLocaleDateString("es-MX", {
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  }
+
   actualizarBadgesCabecera();
+  actualizarEstadoRedUI();
   document.getElementById("pc-user-name").textContent = sesion.nombre;
   document.getElementById("mob-user-name").textContent = sesion.nombre;
 
@@ -166,12 +340,10 @@ async function mostrarApp(sesion) {
       .forEach((el) => el.classList.remove("hidden"));
   }
 
-  // Asegurar que .admin-only SOLO sea visible si el rol es ADMIN
   document.querySelectorAll(".admin-only").forEach((el) => {
     el.classList.toggle("hidden", !esAdmin);
   });
 
-  // Para el rol COMPRAS: ocultar todo el menú excepto el botón de Compras
   if (esCompras) {
     document.querySelectorAll(".nav-btn").forEach((btn) => {
       btn.classList.toggle("hidden", btn.dataset.view !== "compras");
@@ -217,6 +389,7 @@ async function mostrarApp(sesion) {
   );
   appHooks.scanner.enableUsbScanner();
 
+  refrescarIconos();
   await actualizarContadorAlertas();
   if (soloEntradas) {
     cambiarVista("entradas-lector");
@@ -272,10 +445,38 @@ async function cambiarVista(vista) {
   state.activeView = vista;
   window.__conteoRapidoActivo = false;
 
+  const titulosVista = {
+    "entradas-lector": "Lector y Entradas",
+    "entradas-faltantes": "Faltantes por Surtir",
+    "mis-entradas": "Mis Entradas",
+    escaner: "Escáner y Vales",
+    "historial-protocolos": "Protocolos Aplicados",
+    "historial-vacunas": "Vacunas Aplicadas",
+    existencias: "Existencias y Lotes",
+    catalogo: "Alta y Carga Masiva",
+    kardex: "Kardex / Historial",
+    alertas: "Alertas y Reorden",
+    compras: "Órdenes de Compra",
+    sincronizacion: "Exportar y Sincronizar",
+    global: "Global y Reportes",
+  };
+  const titleEl = document.getElementById("pc-view-title");
+  if (titleEl) titleEl.textContent = titulosVista[vista] || vista;
+
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     const activo = btn.dataset.view === vista;
-    btn.classList.toggle("text-emerald-600", activo);
-    btn.classList.toggle("font-semibold", activo);
+    const enSidebarPC = Boolean(btn.closest("aside"));
+
+    if (enSidebarPC) {
+      btn.classList.toggle("bg-emerald-500/20", activo);
+      btn.classList.toggle("text-emerald-300", activo);
+      btn.classList.toggle("font-bold", activo);
+      btn.classList.toggle("text-slate-400", !activo);
+    } else {
+      btn.classList.toggle("text-emerald-600", activo);
+      btn.classList.toggle("font-bold", activo);
+      btn.classList.toggle("text-slate-500", !activo);
+    }
   });
 
   const esVistaConCamara = vista === "escaner" || vista === "entradas-lector";
