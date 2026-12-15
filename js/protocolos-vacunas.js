@@ -22,6 +22,8 @@ import {
   renderCarritoValeSalida,
 } from "./escaner-vale.js?v=1";
 
+const TABLA_KARDEX = "movimientos_inventario";
+
 let LISTA_PROTOCOLOS_CACHE = [];
 let INSUMOS_PROTOCOLO_TEMP = [];
 const CATALOGO_PROTOCOLO_MAP = new Map();
@@ -42,13 +44,15 @@ function obtenerAreaProtocoloActiva() {
 export async function renderVistaProtocolosAplicados(container) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
   const area = obtenerAreaProtocoloActiva();
+  const esAdmin =
+    String(state.currentUser?.rol || "").trim().toUpperCase() === "ADMIN";
 
   container.innerHTML = `
     <div class="space-y-4">
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
           <h2 class="font-bold text-lg text-slate-800">📋 Protocolos Aplicados (Salidas) — ${ranchoNombre}</h2>
-          <p class="text-xs text-slate-500">Historial agrupado por vale de los protocolos a los que se les ha dado salida, con corral, vaca y médico.</p>
+          <p class="text-xs text-slate-500">Historial agrupado por vale de los protocolos registrados aplicados, con corral, vaca y médico.</p>
         </div>
 
         <div class="flex flex-wrap gap-2">
@@ -78,19 +82,13 @@ export async function renderVistaProtocolosAplicados(container) {
   try {
     const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
 
+    // SOLO vales que realmente salieron como Protocolo registrado
     const movsProtocolos = (movs || []).filter((m) => {
       if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
         return false;
       }
       const dest = String(m.motivo_destino || "");
-      if (dest.includes("Vacunación:")) return false;
-      if (dest.includes("Protocolos:")) return true;
-
-      const sinFolio = dest.replace(/^\[[^\]]+\]\s*/, "").toUpperCase();
-      return (
-        dest.startsWith("[VALE-") &&
-        CORRALES_PROTOCOLOS.some((c) => sinFolio.startsWith(c))
-      );
+      return dest.includes("Protocolos:");
     });
 
     const gruposMap = new Map();
@@ -102,7 +100,7 @@ export async function renderVistaProtocolosAplicados(container) {
       const resto = matchFolio ? matchFolio[2] : rawMotivo;
 
       const [corralPart, detallePart = ""] = resto.split(" - ");
-      const corral = (corralPart || "GENERAL").trim().toUpperCase();
+      const corral = (corralPart || "HOSPITAL").trim().toUpperCase();
 
       let vacas = "";
       let medico = "";
@@ -124,6 +122,8 @@ export async function renderVistaProtocolosAplicados(container) {
       if (!gruposMap.has(folio)) {
         gruposMap.set(folio, {
           folio,
+          tienePrefijoVale: Boolean(matchFolio),
+          idsMovimientos: [],
           fecha: m.fecha_movimiento,
           corral,
           vacas,
@@ -134,9 +134,12 @@ export async function renderVistaProtocolosAplicados(container) {
         });
       }
 
+      const grupo = gruposMap.get(folio);
+      if (m.id_movimiento) grupo.idsMovimientos.push(m.id_movimiento);
+
       const prod = m.productos_almacen || {};
       const lote = m.inventario_lotes || {};
-      gruposMap.get(folio).insumos.push({
+      grupo.insumos.push({
         nombre: prod.nombre || m.codigo_barras,
         codigo: m.codigo_barras,
         cantidad: m.cantidad,
@@ -192,6 +195,53 @@ export async function renderVistaProtocolosAplicados(container) {
             )
             .join("");
 
+          const panelEdicionAdmin = esAdmin
+            ? `
+              <div id="edit-box-${g.folio}" class="hidden bg-amber-50/70 border border-amber-200 rounded-xl p-3.5 space-y-3">
+                <div class="text-xs font-bold text-amber-950">🛠️ Corrección de Admin (${g.folio})</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 text-xs">
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Tipo</label>
+                    <select data-adm-tipo="${g.folio}" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold">
+                      <option value="PROTOCOLO" selected>💉 Protocolo</option>
+                      <option value="VACUNACION">🐄 Pasar a Vacunas</option>
+                      <option value="NORMAL">📦 Salida Normal (Quitar de aquí)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Corral / Destino</label>
+                    <input type="text" data-adm-corral="${g.folio}" value="${g.corral}"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-semibold uppercase" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Protocolo / Detalle</label>
+                    <input type="text" data-adm-prot="${g.folio}" value="${g.protocolos}"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Vaca(s)</label>
+                    <input type="text" data-adm-vacas="${g.folio}" value="${g.vacas}"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5" />
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Médico</label>
+                    <input type="text" data-adm-medico="${g.folio}" value="${g.medico}"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 uppercase" />
+                  </div>
+                </div>
+                <div class="flex justify-end gap-2">
+                  <button type="button" data-adm-cancel="${g.folio}"
+                    class="btn-adm-cancel text-xs px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 font-semibold cursor-pointer">
+                    Cancelar
+                  </button>
+                  <button type="button" data-adm-save="${g.folio}"
+                    class="btn-adm-save text-xs px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer">
+                    💾 Guardar Corrección
+                  </button>
+                </div>
+              </div>`
+            : "";
+
           return `
             <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm space-y-3">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
@@ -211,10 +261,20 @@ export async function renderVistaProtocolosAplicados(container) {
                       : ""
                   }
                 </div>
-                <div class="text-right text-xs text-slate-500">
+                <div class="flex items-center gap-2 text-xs text-slate-500">
                   <span class="font-mono font-semibold text-slate-700">${g.folio}</span> • ${fechaFmt}
+                  ${
+                    esAdmin
+                      ? `<button type="button" data-adm-toggle="${g.folio}"
+                          class="btn-adm-toggle ml-1 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-[11px] cursor-pointer">
+                          ✏️ Corregir
+                        </button>`
+                      : ""
+                  }
                 </div>
               </div>
+
+              ${panelEdicionAdmin}
 
               <div class="bg-slate-50 rounded-xl px-3.5 py-1.5 border border-slate-100">
                 ${filasInsumos}
@@ -222,6 +282,91 @@ export async function renderVistaProtocolosAplicados(container) {
             </div>`;
         })
         .join("");
+
+      if (esAdmin) {
+        contenedor.querySelectorAll(".btn-adm-toggle").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const box = document.getElementById(
+              `edit-box-${btn.dataset.admToggle}`,
+            );
+            box?.classList.toggle("hidden");
+          });
+        });
+
+        contenedor.querySelectorAll(".btn-adm-cancel").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            document
+              .getElementById(`edit-box-${btn.dataset.admCancel}`)
+              ?.classList.add("hidden");
+          });
+        });
+
+        contenedor.querySelectorAll(".btn-adm-save").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const folio = btn.dataset.admSave;
+            const grupo = listaVales.find((x) => x.folio === folio);
+            const db = getSupabaseClientProtocolos();
+            if (!grupo || !db || !grupo.idsMovimientos.length) return;
+
+            const tipo =
+              contenedor.querySelector(`[data-adm-tipo="${folio}"]`)?.value ||
+              "PROTOCOLO";
+            const corral = (
+              contenedor.querySelector(`[data-adm-corral="${folio}"]`)?.value ||
+              "HOSPITAL"
+            )
+              .trim()
+              .toUpperCase();
+            const prot = (
+              contenedor.querySelector(`[data-adm-prot="${folio}"]`)?.value ||
+              ""
+            ).trim();
+            const vacas = (
+              contenedor.querySelector(`[data-adm-vacas="${folio}"]`)?.value ||
+              ""
+            ).trim();
+            const medico = (
+              contenedor.querySelector(`[data-adm-medico="${folio}"]`)?.value ||
+              ""
+            )
+              .trim()
+              .toUpperCase();
+
+            const partes = [
+              vacas ? `Vacas: ${vacas}` : "",
+              medico ? `Médico: ${medico}` : "",
+              tipo === "PROTOCOLO"
+                ? `Protocolos: ${prot || "Protocolo"}`
+                : tipo === "VACUNACION"
+                  ? `Vacunación: ${prot || "Jornada de Vacunación"}`
+                  : prot,
+            ].filter(Boolean);
+
+            const prefijo = grupo.tienePrefijoVale ? `[${folio}] ` : "";
+            const nuevoMotivo = partes.length
+              ? `${prefijo}${corral} - ${partes.join(" | ")}`
+              : `${prefijo}${corral}`;
+
+            btn.disabled = true;
+            btn.textContent = "Guardando...";
+
+            const { error } = await db
+              .from(TABLA_KARDEX)
+              .update({ motivo_destino: nuevoMotivo })
+              .in("id_movimiento", grupo.idsMovimientos);
+
+            if (error) {
+              mostrarToast("Error al corregir: " + error.message, "error");
+              btn.disabled = false;
+              btn.textContent = "💾 Guardar Corrección";
+              return;
+            }
+
+            mostrarToast(`✅ Vale ${folio} corregido correctamente.`, "success");
+            renderVistaProtocolosAplicados(container);
+          });
+        });
+      }
     };
 
     renderTarjetasSalidas(listaVales);
@@ -801,6 +946,17 @@ async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
     return;
   }
 
+  if (
+    valeSalidaItems.length > 0 &&
+    valeState.protocolosCargadosEnVale.length === 0
+  ) {
+    mostrarToast(
+      "⚠️ Vacía el vale actual antes de cargar un protocolo cerrado.",
+      "warning",
+    );
+    return;
+  }
+
   const detalles = protocolo.protocolos_farmacia_detalle || [];
   if (detalles.length === 0) {
     mostrarToast("Este protocolo no tiene insumos configurados.", "warning");
@@ -836,7 +992,7 @@ async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
       if (disponible <= 0) continue;
 
       const tomar = Math.min(disponible, restante);
-      const ok = agregarItemAlCarritoInterno(producto, lote, tomar);
+      const ok = agregarItemAlCarritoInterno(producto, lote, tomar, "PROTOCOLO");
       if (ok) {
         restante = Number((restante - tomar).toFixed(3));
         lotesAgregados++;

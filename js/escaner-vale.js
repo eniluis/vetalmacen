@@ -51,7 +51,20 @@ export const valeState = {
 
 window.__pistoleoDirectoActivo = false;
 
-export function agregarItemAlCarritoInterno(producto, loteObj, cantidadVal) {
+export function agregarItemAlCarritoInterno(
+  producto,
+  loteObj,
+  cantidadVal,
+  origen = "MANUAL",
+) {
+  if (valeState.protocolosCargadosEnVale.length > 0 && origen !== "PROTOCOLO") {
+    mostrarToast(
+      "🔒 Vale bloqueado por Protocolo: no se pueden agregar productos extra. Vacía el vale para hacer una salida normal.",
+      "warning",
+    );
+    return false;
+  }
+
   const loteId = Number(loteObj.id_lote_interno);
   const stockLote = Number(loteObj.existencia_actual || 0);
   const idxExistente = valeSalidaItems.findIndex(
@@ -149,10 +162,15 @@ export function renderCarritoValeSalida() {
         <div class="flex items-center gap-2">
           <input type="number" step="0.01" min="0.01" max="${item.existencia_actual}"
             value="${item.cantidad}" data-vale-idx="${idx}"
-            class="inp-vale-cant w-24 text-right font-bold text-sm border border-slate-300 rounded-xl px-2.5 py-1.5" />
+            ${esValeDeProtocolos ? "disabled readonly" : ""}
+            class="inp-vale-cant w-24 text-right font-bold text-sm border border-slate-300 rounded-xl px-2.5 py-1.5 disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed" />
           <span class="text-xs text-slate-500 w-16 truncate">${item.unidad_medida}</span>
-          <button type="button" data-vale-del="${idx}"
-            class="btn-vale-del text-red-600 hover:bg-red-50 rounded-xl px-2.5 py-1.5 font-bold text-sm">✕</button>
+          ${
+            esValeDeProtocolos
+              ? `<span title="Protocolo cerrado (insumos exactos)" class="text-indigo-500 px-2.5 py-1.5 text-sm select-none">🔒</span>`
+              : `<button type="button" data-vale-del="${idx}"
+                  class="btn-vale-del text-red-600 hover:bg-red-50 rounded-xl px-2.5 py-1.5 font-bold text-sm">✕</button>`
+          }
         </div>
       </div>`,
     )

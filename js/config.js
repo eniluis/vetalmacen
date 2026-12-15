@@ -61,6 +61,7 @@ export const AREAS_DESTINO_SALIDA = [
   "Hospital / Enfermería",
   "Reproducción / Inseminación",
   "Taller / Maquinaria",
+  "Limpieza / saneamiento",
   "Traspaso entre Ranchos",
   "Merma / Caducado",
 ];
