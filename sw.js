@@ -1,4 +1,4 @@
-const CACHE_NAME = "vetalmacen-v13";
+const CACHE_NAME = "vetalmacen-v14";
 const ASSETS = [
   "./",
   "./index.html",
@@ -6,12 +6,6 @@ const ASSETS = [
   "./icons/icon.svg",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./js/config.js?v=12",
-  "./js/auth.js?v=12",
-  "./js/scanner.js?v=12",
-  "./js/inventory.js?v=12",
-  "./js/ui.js?v=12",
-  "./js/app.js?v=12",
 ];
 
 self.addEventListener("install", (event) => {
@@ -36,12 +30,15 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   if (event.request.url.includes("supabase.co")) return;
+  if (event.request.method !== "GET") return;
 
   event.respondWith(
     fetch(event.request)
       .then((networkResponse) => {
-        const copy = networkResponse.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        if (networkResponse && networkResponse.status === 200) {
+          const copy = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
         return networkResponse;
       })
       .catch(() => caches.match(event.request)),

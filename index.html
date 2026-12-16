@@ -192,7 +192,10 @@
               <i data-lucide="bell-ring" class="w-5 h-5"></i>
               <span id="badge-alertas-pc" class="hidden absolute -top-1 -right-1 bg-red-600 text-white text-[9px] font-extrabold px-1.5 rounded-full">0</span>
             </button>
-            <button type="button" data-view="compras" title="Órdenes de Compra" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+            <button type="button" data-view="requisiciones" title="Requisiciones de Compra" class="nav-btn w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
+              <i data-lucide="file-plus-2" class="w-5 h-5"></i>
+            </button>
+            <button type="button" data-view="compras" title="Compras e Historial" class="nav-btn compras-admin-only entradas-hide hidden w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
               <i data-lucide="shopping-cart" class="w-5 h-5"></i>
             </button>
             <button data-view="sincronizacion" title="Exportar / Sincronizar" class="nav-btn entradas-hide w-11 h-11 flex items-center justify-center rounded-xl hover:bg-slate-800 text-slate-400 transition cursor-pointer">
@@ -350,7 +353,10 @@
         <button data-view="kardex" class="nav-btn entradas-hide min-w-[58px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
           <i data-lucide="history" class="w-5 h-5"></i><span>Kardex</span>
         </button>
-        <button data-view="compras" class="nav-btn entradas-hide min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+        <button data-view="requisiciones" class="nav-btn min-w-[68px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
+          <i data-lucide="file-plus-2" class="w-5 h-5"></i><span>Requisic.</span>
+        </button>
+        <button data-view="compras" class="nav-btn compras-admin-only entradas-hide hidden min-w-[62px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
           <i data-lucide="shopping-cart" class="w-5 h-5"></i><span>Compras</span>
         </button>
         <button data-view="sincronizacion" class="nav-btn entradas-hide min-w-[58px] flex flex-col items-center gap-0.5 py-1 px-1.5 text-slate-500 text-[11px]">
@@ -602,7 +608,7 @@
       </div>
     </div>
 
-    <script type="module" src="./js/app.js?v=30"></script>
+    <script type="module" src="./js/app.js?v=32"></script>
     <script>
       if ("serviceWorker" in navigator) {
         navigator.serviceWorker.register("./sw.js");

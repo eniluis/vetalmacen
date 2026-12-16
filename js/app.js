@@ -1,6 +1,9 @@
 // js/app.js
 import { RANCH_NAMES, state } from "./config.js?v=14";
-import { renderVistaCompras } from "./compras.js?v=2";
+import {
+  renderVistaCompras,
+  renderVistaRequisiciones,
+} from "./compras.js?v=3";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
@@ -344,9 +347,16 @@ async function mostrarApp(sesion) {
     el.classList.toggle("hidden", !esAdmin);
   });
 
+  // Solo COMPRAS y ADMIN ven la bandeja de Compras e Historial
+  document.querySelectorAll(".compras-admin-only").forEach((el) => {
+    el.classList.toggle("hidden", !(esCompras || esAdmin));
+  });
+
   if (esCompras) {
     document.querySelectorAll(".nav-btn").forEach((btn) => {
-      btn.classList.toggle("hidden", btn.dataset.view !== "compras");
+      const permitida =
+        btn.dataset.view === "compras" || btn.dataset.view === "requisiciones";
+      btn.classList.toggle("hidden", !permitida);
     });
     document
       .querySelectorAll(".compras-hide")
@@ -438,7 +448,11 @@ async function actualizarContadorAlertas() {
 
 async function cambiarVista(vista) {
   const rolActual = String(state.currentUser?.rol || "").trim().toUpperCase();
-  if (rolActual === "COMPRAS" && vista !== "compras") {
+  if (
+    rolActual === "COMPRAS" &&
+    vista !== "compras" &&
+    vista !== "requisiciones"
+  ) {
     vista = "compras";
   }
 
@@ -456,7 +470,8 @@ async function cambiarVista(vista) {
     catalogo: "Alta y Carga Masiva",
     kardex: "Kardex / Historial",
     alertas: "Alertas y Reorden",
-    compras: "Órdenes de Compra",
+    requisiciones: "Requisiciones de Compra",
+    compras: "Compras e Historial",
     sincronizacion: "Exportar y Sincronizar",
     global: "Global y Reportes",
   };
@@ -500,5 +515,6 @@ async function cambiarVista(vista) {
   if (vista === "alertas") renderVistaAlertas(container);
   if (vista === "sincronizacion") renderVistaSincronizacion(container);
   if (vista === "global" && esAdmin) renderVistaGlobalAdmin(container);
+  if (vista === "requisiciones") renderVistaRequisiciones(container);
   if (vista === "compras") renderVistaCompras(container);
 }

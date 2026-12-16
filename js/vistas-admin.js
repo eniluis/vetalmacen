@@ -314,6 +314,16 @@ export async function renderVistaExistencias(container) {
       );
     });
 
+    const proveedoresUnicos = Array.from(
+      new Set(
+        lotes
+          .map((l) =>
+            String(l.productos_almacen?.proveedor_default || "").trim(),
+          )
+          .filter(Boolean),
+      ),
+    ).sort((a, b) => a.localeCompare(b, "es"));
+
     const hoy = new Date();
     const filas = lotes
       .map((l) => {
@@ -322,6 +332,10 @@ export async function renderVistaExistencias(container) {
         const nombreEscapado = (prod.nombre || "").replace(/"/g, "");
         const badgeCaducidad = obtenerSemaforoFefo(l.fecha_caducidad, hoy);
         const badgeArea = obtenerBadgeAreaHtml(areaLote);
+        const provInfo =
+          areaLote === "FARMACIA" && prod.proveedor_default
+            ? ` • 🏭 ${prod.proveedor_default}`
+            : "";
 
         const btnAdminHtml = esAdmin
           ? `
@@ -341,7 +355,7 @@ export async function renderVistaExistencias(container) {
               <td class="py-3 px-4 font-mono text-xs tabular-nums">${l.codigo_barras}</td>
               <td class="py-3 px-4">
                 <div class="font-semibold text-slate-800 flex flex-wrap items-center gap-1.5">${badgeArea}<span>${prod.nombre || ""}</span></div>
-                <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
+                <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}${provInfo}</div>
               </td>
               <td class="py-3 px-4 text-xs font-mono">${l.numero_lote}</td>
               <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
@@ -543,6 +557,12 @@ export async function renderVistaExistencias(container) {
           );
           if (!prod) return;
 
+          const esFarmaciaProd =
+            String(prod.area || "FARMACIA").toUpperCase() === "FARMACIA";
+          const datalistProvs = proveedoresUnicos
+            .map((pv) => `<option value="${pv.replace(/"/g, "")}"></option>`)
+            .join("");
+
           const editBox = document.getElementById("admin-edit-box");
           editBox.innerHTML = `
             <form id="form-admin-edit-prod" class="bg-amber-50 border border-amber-300 p-4 rounded-2xl space-y-3">
@@ -550,7 +570,7 @@ export async function renderVistaExistencias(container) {
                 <h3 class="font-bold text-sm text-amber-950">✏️ Editar Ficha de Catálogo (${prod.codigo_barras})</h3>
                 <button type="button" id="btn-cancel-edit" class="text-xs text-slate-600 hover:underline">Cerrar</button>
               </div>
-              <div class="grid grid-cols-1 md:grid-cols-6 gap-3">
+              <div class="grid grid-cols-1 md:grid-cols-7 gap-3">
                 <div>
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">Nombre Comercial</label>
                   <input id="edit-nombre" type="text" required value="${prod.nombre}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
@@ -577,6 +597,15 @@ export async function renderVistaExistencias(container) {
                   <label class="block text-[11px] font-semibold text-slate-600 mb-1">Costo Unitario ($)</label>
                   <input id="edit-costo" type="number" step="0.01" min="0" value="${prod.costo_unitario || 0}" class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs" />
                 </div>
+                ${
+                  esFarmaciaProd
+                    ? `<div>
+                        <label class="block text-[11px] font-semibold text-emerald-800 mb-1">Proveedor Habitual</label>
+                        <input id="edit-proveedor" type="text" list="datalist-provs-admin" value="${prod.proveedor_default || ""}" placeholder="Ej. Lapisa / Pisa" class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs" />
+                        <datalist id="datalist-provs-admin">${datalistProvs}</datalist>
+                      </div>`
+                    : ""
+                }
               </div>
               <button type="submit" class="bg-slate-900 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-xl">
                 Guardar Cambios en Catálogo
@@ -591,7 +620,7 @@ export async function renderVistaExistencias(container) {
           ) => {
             ev.preventDefault();
             try {
-              await actualizarProductoCatalogo(prod.codigo_barras, {
+              const payloadEdit = {
                 nombre: document.getElementById("edit-nombre").value.trim(),
                 principio_activo: document
                   .getElementById("edit-principio")
@@ -601,7 +630,13 @@ export async function renderVistaExistencias(container) {
                 stock_minimo: document.getElementById("edit-min").value,
                 stock_maximo: document.getElementById("edit-max").value,
                 costo_unitario: document.getElementById("edit-costo").value,
-              });
+              };
+              const inpProv = document.getElementById("edit-proveedor");
+              if (inpProv) {
+                payloadEdit.proveedor_default = inpProv.value.trim();
+              }
+
+              await actualizarProductoCatalogo(prod.codigo_barras, payloadEdit);
               mostrarToast("Producto actualizado correctamente.", "success");
               await appHooks.actualizarContadorAlertas();
               renderVistaExistencias(container);
@@ -1035,7 +1070,6 @@ export async function renderVistaAlertas(container) {
       areaSel,
     );
 
-    // Ordenar alfabéticamente A-Z por nombre de producto
     const bajoStock = [...bajoStockRaw].sort((a, b) =>
       String(a.nombre || "")
         .trim()
@@ -1054,7 +1088,11 @@ export async function renderVistaAlertas(container) {
               p.stock_total,
               ranchoSel,
             );
-            const searchKey = `${p.nombre || ""} ${p.codigo_barras || ""} ${p.principio_activo || ""}`
+            const provTag =
+              p.area === "FARMACIA" && p.proveedor_default
+                ? ` • 🏭 ${p.proveedor_default}`
+                : "";
+            const searchKey = `${p.nombre || ""} ${p.codigo_barras || ""} ${p.principio_activo || ""} ${p.proveedor_default || ""}`
               .toLowerCase()
               .replace(/"/g, "");
 
@@ -1070,7 +1108,7 @@ export async function renderVistaAlertas(container) {
                     <span>${p.nombre}</span>
                   </div>
                   <div class="text-xs text-slate-500 font-mono mt-0.5">
-                    ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}
+                    ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}${provTag}
                   </div>
                   ${
                     pedirNum > 0
@@ -1165,7 +1203,7 @@ export async function renderVistaAlertas(container) {
               ? `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
                   <div class="flex-1">
                     <input id="buscador-alertas-bajo-stock" type="text"
-                      placeholder="🔍 Buscar producto por nombre, principio activo o código..."
+                      placeholder="🔍 Buscar producto por nombre, principio activo, proveedor o código..."
                       class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium focus:border-emerald-600 focus:outline-none" />
                   </div>
                   <div class="flex flex-wrap items-center gap-2 text-xs">
@@ -1198,7 +1236,6 @@ export async function renderVistaAlertas(container) {
       </div>
     `;
 
-    // Helper para obtener productos seleccionados y actualizar contadores en botones
     const obtenerSeleccionadosBajoStock = () => {
       const codigosMarcados = new Set();
       container.querySelectorAll(".chk-bajo-stock:checked").forEach((chk) => {
@@ -1240,7 +1277,6 @@ export async function renderVistaAlertas(container) {
       chk.addEventListener("change", refrescarContadoresSeleccion);
     });
 
-    // Buscador en tiempo real dentro de Productos con Bajo Stock
     document
       .getElementById("buscador-alertas-bajo-stock")
       ?.addEventListener("input", (e) => {
@@ -1251,7 +1287,6 @@ export async function renderVistaAlertas(container) {
         });
       });
 
-    // Marcar / Desmarcar tarjetas visibles
     document
       .getElementById("btn-sel-todos-alertas")
       ?.addEventListener("click", () => {
