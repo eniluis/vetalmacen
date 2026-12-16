@@ -720,3 +720,93 @@ export async function obtenerResumenGlobalRanchos(
     movsRecientes: movsRecientes || [],
   };
 }
+
+// ============================================================================
+// CÁLCULO DINÁMICO DE MÍNIMOS Y MÁXIMOS POR TEMPORADA (15D / 60D + PICO DIARIO)
+// ============================================================================
+export async function obtenerSugerenciaMinMaxRancho({
+  idRancho,
+  area = state.activeAreaFilter,
+  diasEntrega = 3,
+  diasSeguridad = 2,
+  diasCobertura = 7,
+}) {
+  const hace60Dias = new Date();
+  hace60Dias.setDate(hace60Dias.getDate() - 60);
+
+  let qMovs = supabase
+    .from("movimientos_inventario")
+    .select("codigo_barras, cantidad, fecha_movimiento, motivo_destino")
+    .eq("id_rancho", idRancho)
+    .eq("tipo_movimiento", "SALIDA")
+    .gte("fecha_movimiento", hace60Dias.toISOString())
+    .range(0, 9999);
+
+  qMovs = aplicarFiltroArea(qMovs, area);
+
+  const { data: movs, error } = await qMovs;
+  if (error) throw error;
+
+  const ahora = Date.now();
+  const ms15d = 15 * 24 * 60 * 60 * 1000;
+  const ms30d = 30 * 24 * 60 * 60 * 1000;
+  const stats = new Map();
+
+  for (const m of movs || []) {
+    const motivo = String(m.motivo_destino || "");
+    if (motivo.startsWith("Traspaso")) continue;
+
+    const code = m.codigo_barras;
+    const cant = Number(m.cantidad || 0);
+    if (cant <= 0) continue;
+
+    const fechaMs = new Date(m.fecha_movimiento).getTime();
+    const diaKey = new Date(fechaMs).toISOString().slice(0, 10);
+
+    if (!stats.has(code)) {
+      stats.set(code, { sum15: 0, sum60: 0, porDia30: new Map() });
+    }
+
+    const reg = stats.get(code);
+    reg.sum60 += cant;
+    if (ahora - fechaMs <= ms15d) reg.sum15 += cant;
+    if (ahora - fechaMs <= ms30d) {
+      reg.porDia30.set(diaKey, (reg.porDia30.get(diaKey) || 0) + cant);
+    }
+  }
+
+  const mapaSugerencias = new Map();
+
+  for (const [code, reg] of stats.entries()) {
+    if (reg.sum60 <= 0) continue;
+
+    const c15 = reg.sum15 / 15;
+    const c60 = reg.sum60 / 60;
+    const cOperativo = c15 * 0.65 + c60 * 0.35;
+
+    let picoDia = 0;
+    for (const valDia of reg.porDia30.values()) {
+      if (valDia > picoDia) picoDia = valDia;
+    }
+
+    const minCalculado = cOperativo * (diasEntrega + diasSeguridad);
+    const minSugerido = Math.max(1, Math.ceil(Math.max(minCalculado, picoDia)));
+    const maxSugerido = Math.max(
+      minSugerido + 1,
+      Math.ceil(minSugerido + cOperativo * diasCobertura),
+    );
+
+    const tendencia =
+      c15 > c60 * 1.25 ? "ALZA" : c15 < c60 * 0.75 ? "BAJA" : "ESTABLE";
+
+    mapaSugerencias.set(code, {
+      consumo_diario_op: Number(cOperativo.toFixed(2)),
+      pico_diario_30d: Number(picoDia.toFixed(2)),
+      min_sugerido: minSugerido,
+      max_sugerido: maxSugerido,
+      tendencia,
+    });
+  }
+
+  return mapaSugerencias;
+}

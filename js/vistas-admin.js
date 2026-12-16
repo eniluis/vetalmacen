@@ -17,6 +17,7 @@ import {
   obtenerMovimientosPendientes,
   marcarMovimientosExportados,
   obtenerResumenGlobalRanchos,
+  obtenerSugerenciaMinMaxRancho,
 } from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
 import { crearSolicitudDesdeFaltantes } from "./compras.js?v=1";
@@ -231,18 +232,19 @@ function imprimirReporteExistencias({
       </table>
 
       <script>
-        window.onload = () => {
-          setTimeout(() => {
+        window.onload = function() {
+          setTimeout(function() {
             window.print();
             window.close();
           }, 180);
         };
-      <\/script>
+      </script>
     </body>
     </html>
   `);
   win.document.close();
 }
+
 function obtenerBadgeAreaHtml(area) {
   const a = String(area || "FARMACIA").toUpperCase();
   if (a === "ALMACEN") {
@@ -275,6 +277,7 @@ function obtenerSemaforoFefo(fechaCaducidad, hoy) {
   }
   return `<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-[#ECFDF5] text-[#059669] border border-emerald-200 tabular-nums"><span class="w-1.5 h-1.5 rounded-full bg-[#10B981]"></span>${fechaCaducidad} • Vigente</span>`;
 }
+
 // ============================================================================
 // EXISTENCIAS + MODO CONTEO RÁPIDO GUIADO POR ESCÁNER
 // ============================================================================
@@ -294,7 +297,7 @@ export async function renderVistaExistencias(container) {
       state.activeAreaFilter,
     );
 
-   if (!lotes.length) {
+    if (!lotes.length) {
       container.innerHTML = `<div class="bg-white p-6 rounded-2xl text-center text-slate-400">No hay existencias registradas en ${ranchoNombre} (${areaNombre}).</div>`;
       return;
     }
@@ -312,48 +315,48 @@ export async function renderVistaExistencias(container) {
     });
 
     const hoy = new Date();
-   const filas = lotes
-  .map((l) => {
-    const prod = l.productos_almacen || {};
-    const areaLote = String(l.area || prod.area || "FARMACIA").toUpperCase();
-    const nombreEscapado = (prod.nombre || "").replace(/"/g, "&quot;");
-    const badgeCaducidad = obtenerSemaforoFefo(l.fecha_caducidad, hoy);
-    const badgeArea = obtenerBadgeAreaHtml(areaLote);
+    const filas = lotes
+      .map((l) => {
+        const prod = l.productos_almacen || {};
+        const areaLote = String(l.area || prod.area || "FARMACIA").toUpperCase();
+        const nombreEscapado = (prod.nombre || "").replace(/"/g, "");
+        const badgeCaducidad = obtenerSemaforoFefo(l.fecha_caducidad, hoy);
+        const badgeArea = obtenerBadgeAreaHtml(areaLote);
 
-    const btnAdminHtml = esAdmin
-      ? `
-          <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${areaLote}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
-            class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
-            ⚖️ Ajustar
-          </button>
-          <button type="button" data-code="${l.codigo_barras}"
-            class="btn-editar-prod text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-2 py-1 rounded-lg font-semibold">
-            ✏️ Editar
-          </button>
-        `
-      : "";
+        const btnAdminHtml = esAdmin
+          ? `
+              <button type="button" data-lote-id="${l.id_lote_interno}" data-code="${l.codigo_barras}" data-area="${areaLote}" data-nombre="${nombreEscapado}" data-actual="${l.existencia_actual}"
+                class="btn-ajustar-lote text-xs bg-amber-100 hover:bg-amber-200 text-amber-900 px-2 py-1 rounded-lg font-semibold">
+                ⚖️ Ajustar
+              </button>
+              <button type="button" data-code="${l.codigo_barras}"
+                class="btn-editar-prod text-xs bg-slate-200 hover:bg-slate-300 text-slate-800 px-2 py-1 rounded-lg font-semibold">
+                ✏️ Editar
+              </button>
+            `
+          : "";
 
-    return `
-        <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}" data-area="${areaLote}">
-          <td class="py-3 px-4 font-mono text-xs tabular-nums">${l.codigo_barras}</td>
-          <td class="py-3 px-4">
-            <div class="font-semibold text-slate-800 flex flex-wrap items-center gap-1.5">${badgeArea}<span>${prod.nombre || ""}</span></div>
-            <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
-          </td>
-          <td class="py-3 px-4 text-xs font-mono">${l.numero_lote}</td>
-          <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
-          <td class="py-3 px-4 font-bold text-[#059669] tabular-nums">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
-          <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
-            <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
-              class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
-              🖨️ Etiqueta
-            </button>
-            ${btnAdminHtml}
-          </td>
-        </tr>
-      `;
-  })
-  .join("");
+        return `
+            <tr class="border-b border-slate-100 hover:bg-slate-50" data-cat="${prod.categoria || ""}" data-area="${areaLote}">
+              <td class="py-3 px-4 font-mono text-xs tabular-nums">${l.codigo_barras}</td>
+              <td class="py-3 px-4">
+                <div class="font-semibold text-slate-800 flex flex-wrap items-center gap-1.5">${badgeArea}<span>${prod.nombre || ""}</span></div>
+                <div class="text-xs text-slate-400">${prod.principio_activo || ""} ${l.ubicacion_anaquel ? `• 📍 ${l.ubicacion_anaquel}` : ""}</div>
+              </td>
+              <td class="py-3 px-4 text-xs font-mono">${l.numero_lote}</td>
+              <td class="py-3 px-4 text-xs">${badgeCaducidad}</td>
+              <td class="py-3 px-4 font-bold text-[#059669] tabular-nums">${l.existencia_actual} ${prod.unidad_medida || ""}</td>
+              <td class="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                <button type="button" data-code="${l.codigo_barras}" data-nombre="${nombreEscapado}" data-lote="${l.numero_lote}" data-cad="${l.fecha_caducidad || ""}"
+                  class="btn-print-row text-xs bg-slate-800 hover:bg-slate-900 text-white px-2.5 py-1 rounded-lg font-medium">
+                  🖨️ Etiqueta
+                </button>
+                ${btnAdminHtml}
+              </td>
+            </tr>
+          `;
+      })
+      .join("");
 
     const categoriasFiltro = CATEGORIAS_ALMACEN.filter(
       (c) =>
@@ -361,7 +364,7 @@ export async function renderVistaExistencias(container) {
     );
 
     const opcionesFiltroCat = [
-      `<option value="TODAS">Todas las categorías</option>`,
+      '<option value="TODAS">Todas las categorías</option>',
       ...categoriasFiltro.map(
         (c) => `<option value="${c.code}">${c.label}</option>`,
       ),
@@ -649,10 +652,10 @@ function renderModoConteoRapido(container, lotesRancho) {
         const diff = fueContado ? fis - sis : 0;
         if (fueContado && diff !== 0) conDiferencia++;
 
-        let badgeDiff = `<span class="text-slate-400 text-[11px]">Pendiente</span>`;
+        let badgeDiff = '<span class="text-slate-400 text-[11px]">Pendiente</span>';
         if (fueContado) {
           if (diff === 0)
-            badgeDiff = `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">✓ Cuadrado</span>`;
+            badgeDiff = '<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">✓ Cuadrado</span>';
           else if (diff > 0)
             badgeDiff = `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold text-[11px]">+${diff} sobrante</span>`;
           else
@@ -739,9 +742,7 @@ function renderModoConteoRapido(container, lotesRancho) {
           </button>
           ${
             esAdmin
-              ? `<button type="button" id="btn-aplicar-ajustes-conteo" disabled class="bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-bold px-4 py-2.5 rounded-xl">
-                  ⚖️ Aplicar 0 Ajuste(s) al Inventario
-                 </button>`
+              ? '<button type="button" id="btn-aplicar-ajustes-conteo" disabled class="bg-amber-400 hover:bg-amber-300 disabled:bg-slate-700 disabled:text-slate-400 text-slate-950 text-xs font-bold px-4 py-2.5 rounded-xl">⚖️ Aplicar 0 Ajuste(s) al Inventario</button>'
               : ""
           }
           <button type="button" id="btn-salir-conteo" class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-3.5 py-2.5 rounded-xl">
@@ -866,11 +867,11 @@ export async function renderVistaKardex(container) {
 
     const badgeTipo = (t) => {
       if (t === "ENTRADA")
-        return `<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">ENTRADA</span>`;
+        return '<span class="bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold text-[11px]">ENTRADA</span>';
       if (t === "SALIDA")
-        return `<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold text-[11px]">SALIDA</span>`;
+        return '<span class="bg-blue-100 text-blue-800 px-2 py-0.5 rounded font-bold text-[11px]">SALIDA</span>';
       if (t === "MERMA")
-        return `<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded font-bold text-[11px]">MERMA</span>`;
+        return '<span class="bg-red-100 text-red-800 px-2 py-0.5 rounded font-bold text-[11px]">MERMA</span>';
       return `<span class="bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-bold text-[11px]">${t}</span>`;
     };
 
@@ -968,7 +969,7 @@ export async function renderVistaKardex(container) {
 }
 
 // ============================================================================
-// ALERTAS DE BAJO STOCK Y CADUCIDADES (FILTRO SOLO PARA ADMIN + EXCEL PEDIDO)
+// ALERTAS DE BAJO STOCK (ORDEN ALFABÉTICO + BUSCADOR + CHECKLIST) Y CADUCIDADES
 // ============================================================================
 let filtroAlertasRancho = null;
 let filtroAlertasArea = null;
@@ -1005,6 +1006,7 @@ export async function renderVistaAlertas(container) {
     <option value="FARMACIA" ${areaSel === "FARMACIA" ? "selected" : ""}>💊 Farmacia Veterinaria</option>
     <option value="MANTENIMIENTO" ${areaSel === "MANTENIMIENTO" ? "selected" : ""}>🛠️ Mantenimiento</option>
     <option value="ALMACEN" ${areaSel === "ALMACEN" ? "selected" : ""}>📦 Almacén General</option>
+    <option value="LIMPIEZA" ${areaSel === "LIMPIEZA" ? "selected" : ""}>🧼 Limpieza y Saneamiento</option>
   `;
 
   const bloqueFiltroAdmin = esAdmin
@@ -1028,9 +1030,18 @@ export async function renderVistaAlertas(container) {
   container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades en ${ranchoNombre} (${areaNombre})...</p>`;
 
   try {
-    const { bajoStock, caducidades } = await obtenerAlertasRancho(
+    const { bajoStock: bajoStockRaw, caducidades } = await obtenerAlertasRancho(
       ranchoSel,
       areaSel,
+    );
+
+    // Ordenar alfabéticamente A-Z por nombre de producto
+    const bajoStock = [...bajoStockRaw].sort((a, b) =>
+      String(a.nombre || "")
+        .trim()
+        .localeCompare(String(b.nombre || "").trim(), "es", {
+          sensitivity: "base",
+        }),
     );
 
     const htmlBajoStock = bajoStock.length
@@ -1043,27 +1054,36 @@ export async function renderVistaAlertas(container) {
               p.stock_total,
               ranchoSel,
             );
+            const searchKey = `${p.nombre || ""} ${p.codigo_barras || ""} ${p.principio_activo || ""}`
+              .toLowerCase()
+              .replace(/"/g, "");
 
             return `
-            <div class="p-3.5 border border-red-200 bg-red-50/60 rounded-xl flex items-center justify-between gap-3">
-              <div>
-                <div class="font-bold text-slate-900 text-sm">
-                  ${esAdmin ? `<span class="text-[10px] font-bold px-1.5 py-0.5 rounded mr-1 ${p.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : p.area === "MANTENIMIENTO" ? "bg-blue-100 text-blue-800" : "bg-emerald-100 text-emerald-800"}">${p.area || "FARMACIA"}</span>` : ""}
-                  ${p.nombre}
+            <div data-card-bajo-stock="${p.codigo_barras}" data-search="${searchKey}"
+              class="card-bajo-stock p-3.5 border border-red-200 bg-red-50/60 rounded-xl flex items-start justify-between gap-3 transition">
+              <div class="flex items-start gap-2.5 min-w-0">
+                <input type="checkbox" checked data-chk-code="${p.codigo_barras}"
+                  class="chk-bajo-stock mt-1 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0" />
+                <div class="min-w-0">
+                  <div class="font-bold text-slate-900 text-sm flex flex-wrap items-center gap-1.5">
+                    ${esAdmin ? obtenerBadgeAreaHtml(p.area) : ""}
+                    <span>${p.nombre}</span>
+                  </div>
+                  <div class="text-xs text-slate-500 font-mono mt-0.5">
+                    ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}
+                  </div>
+                  ${
+                    pedirNum > 0
+                      ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
+                          📦 Pedir para llegar a Máx: ${pedirNum} ${p.unidad_medida}
+                        </div>`
+                      : ""
+                  }
+                  <div id="sug-minmax-${p.codigo_barras}" class="mt-1.5"></div>
                 </div>
-                <div class="text-xs text-slate-500 font-mono">
-                  ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}
-                </div>
-                ${
-                  pedirNum > 0
-                    ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                        📦 Pedir para llegar a Máx: ${pedirNum} ${p.unidad_medida}
-                      </div>`
-                    : ""
-                }
               </div>
-              <div class="text-right space-y-1">
-                <span class="text-base font-extrabold text-red-600 block">${p.stock_total} ${p.unidad_medida}</span>
+              <div class="text-right space-y-1 shrink-0">
+                <span class="text-base font-extrabold text-red-600 block tabular-nums">${p.stock_total} ${p.unidad_medida}</span>
                 <div class="flex items-center justify-end gap-2">
                   <a href="${urlIndiv}" target="_blank" rel="noopener"
                     class="text-[11px] bg-green-600 hover:bg-green-700 text-white font-semibold px-2 py-1 rounded-md">
@@ -1110,26 +1130,62 @@ export async function renderVistaAlertas(container) {
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
             <div>
               <h2 class="font-bold text-lg text-slate-800">🚨 Productos con Bajo Stock — ${ranchoNombre}</h2>
-              <p class="text-xs text-slate-500">${areaNombre} • Alertas en mínimo real con cálculo de reposición al máximo.</p>
+              <p class="text-xs text-slate-500">${areaNombre} • Ordenados alfabéticamente (A–Z). Selecciona los productos a incluir en Excel o Solicitud.</p>
             </div>
-            ${
-              bajoStock.length
-                ? `<button type="button" id="btn-descargar-excel-faltantes"
-                    class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
-                    📊 Descargar Excel de Pedido (${bajoStock.length})
-                  </button>`
-                : ""
-            }
-            ${
-              bajoStock.length
-                ? `<button type="button" id="btn-crear-solicitud-alertas"
-                    class="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
-                    🧾 Generar Solicitud (${bajoStock.length})
-                  </button>`
-                : ""
-            }
+            <div class="flex flex-wrap gap-2">
+              ${
+                bajoStock.length
+                  ? `<button type="button" id="btn-calcular-minmax-temporada"
+                      class="inline-flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                      📊 Calcular Mín/Máx Temporada
+                    </button>`
+                  : ""
+              }
+              ${
+                bajoStock.length
+                  ? `<button type="button" id="btn-descargar-excel-faltantes"
+                      class="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                      📊 Descargar Excel de Pedido (${bajoStock.length})
+                    </button>`
+                  : ""
+              }
+              ${
+                bajoStock.length
+                  ? `<button type="button" id="btn-crear-solicitud-alertas"
+                      class="inline-flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
+                      🧾 Generar Solicitud (${bajoStock.length})
+                    </button>`
+                  : ""
+              }
+            </div>
           </div>
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlBajoStock}</div>
+
+          ${
+            bajoStock.length
+              ? `<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 p-3 rounded-xl border border-slate-200">
+                  <div class="flex-1">
+                    <input id="buscador-alertas-bajo-stock" type="text"
+                      placeholder="🔍 Buscar producto por nombre, principio activo o código..."
+                      class="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium focus:border-emerald-600 focus:outline-none" />
+                  </div>
+                  <div class="flex flex-wrap items-center gap-2 text-xs">
+                    <span id="contador-seleccion-alertas" class="font-bold text-slate-700 px-2">
+                      ${bajoStock.length} de ${bajoStock.length} seleccionados
+                    </span>
+                    <button type="button" id="btn-sel-todos-alertas"
+                      class="bg-white hover:bg-slate-100 text-slate-800 border border-slate-300 font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer">
+                      ☑️ Marcar visibles
+                    </button>
+                    <button type="button" id="btn-desel-todos-alertas"
+                      class="bg-white hover:bg-slate-100 text-slate-600 border border-slate-300 font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer">
+                      ⬜ Desmarcar visibles
+                    </button>
+                  </div>
+                </div>`
+              : ""
+          }
+
+          <div id="grid-bajo-stock" class="grid grid-cols-1 md:grid-cols-2 gap-3">${htmlBajoStock}</div>
         </div>
 
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
@@ -1141,6 +1197,84 @@ export async function renderVistaAlertas(container) {
         </div>
       </div>
     `;
+
+    // Helper para obtener productos seleccionados y actualizar contadores en botones
+    const obtenerSeleccionadosBajoStock = () => {
+      const codigosMarcados = new Set();
+      container.querySelectorAll(".chk-bajo-stock:checked").forEach((chk) => {
+        codigosMarcados.add(chk.dataset.chkCode);
+      });
+      return bajoStock.filter((p) => codigosMarcados.has(p.codigo_barras));
+    };
+
+    const refrescarContadoresSeleccion = () => {
+      const sel = obtenerSeleccionadosBajoStock();
+      const totalSel = sel.length;
+
+      const lblCount = document.getElementById("contador-seleccion-alertas");
+      if (lblCount) {
+        lblCount.textContent = `${totalSel} de ${bajoStock.length} seleccionados`;
+      }
+
+      const btnExcel = document.getElementById("btn-descargar-excel-faltantes");
+      if (btnExcel) {
+        btnExcel.textContent = `📊 Descargar Excel de Pedido (${totalSel})`;
+      }
+
+      const btnSol = document.getElementById("btn-crear-solicitud-alertas");
+      if (btnSol) {
+        btnSol.textContent = `🧾 Generar Solicitud (${totalSel})`;
+      }
+
+      container.querySelectorAll(".card-bajo-stock").forEach((card) => {
+        const chk = card.querySelector(".chk-bajo-stock");
+        if (chk && chk.checked) {
+          card.classList.remove("opacity-60");
+        } else {
+          card.classList.add("opacity-60");
+        }
+      });
+    };
+
+    container.querySelectorAll(".chk-bajo-stock").forEach((chk) => {
+      chk.addEventListener("change", refrescarContadoresSeleccion);
+    });
+
+    // Buscador en tiempo real dentro de Productos con Bajo Stock
+    document
+      .getElementById("buscador-alertas-bajo-stock")
+      ?.addEventListener("input", (e) => {
+        const q = e.target.value.toLowerCase().trim();
+        container.querySelectorAll(".card-bajo-stock").forEach((card) => {
+          const match = !q || (card.dataset.search || "").includes(q);
+          card.style.display = match ? "" : "none";
+        });
+      });
+
+    // Marcar / Desmarcar tarjetas visibles
+    document
+      .getElementById("btn-sel-todos-alertas")
+      ?.addEventListener("click", () => {
+        container.querySelectorAll(".card-bajo-stock").forEach((card) => {
+          if (card.style.display !== "none") {
+            const chk = card.querySelector(".chk-bajo-stock");
+            if (chk) chk.checked = true;
+          }
+        });
+        refrescarContadoresSeleccion();
+      });
+
+    document
+      .getElementById("btn-desel-todos-alertas")
+      ?.addEventListener("click", () => {
+        container.querySelectorAll(".card-bajo-stock").forEach((card) => {
+          if (card.style.display !== "none") {
+            const chk = card.querySelector(".chk-bajo-stock");
+            if (chk) chk.checked = false;
+          }
+        });
+        refrescarContadoresSeleccion();
+      });
 
     if (esAdmin) {
       document
@@ -1161,12 +1295,146 @@ export async function renderVistaAlertas(container) {
     document
       .getElementById("btn-descargar-excel-faltantes")
       ?.addEventListener("click", () => {
+        const seleccionados = obtenerSeleccionadosBajoStock();
+        if (!seleccionados.length) {
+          mostrarToast(
+            "Selecciona al menos un producto para descargar el Excel.",
+            "warning",
+          );
+          return;
+        }
         exportarExcelFaltantesCompras({
-          bajoStock,
+          bajoStock: seleccionados,
           ranchoNombre,
           areaNombre,
           ranchoCode: ranchoSel,
         });
+      });
+
+    document
+      .getElementById("btn-crear-solicitud-alertas")
+      ?.addEventListener("click", async (ev) => {
+        const seleccionados = obtenerSeleccionadosBajoStock();
+        if (!seleccionados.length) {
+          mostrarToast(
+            "Selecciona al menos un producto para generar la solicitud.",
+            "warning",
+          );
+          return;
+        }
+
+        const btnSol = ev.currentTarget;
+        if (typeof crearSolicitudDesdeFaltantes === "function") {
+          btnSol.disabled = true;
+          btnSol.textContent = "Generando solicitud...";
+          try {
+            await crearSolicitudDesdeFaltantes(
+              ranchoSel,
+              areaSel,
+              seleccionados,
+            );
+          } finally {
+            btnSol.disabled = false;
+            refrescarContadoresSeleccion();
+          }
+        }
+      });
+
+    document
+      .getElementById("btn-calcular-minmax-temporada")
+      ?.addEventListener("click", async (ev) => {
+        const btnCalc = ev.currentTarget;
+        btnCalc.disabled = true;
+        btnCalc.textContent = "Calculando consumo (15d/60d)...";
+
+        try {
+          const mapaSug = await obtenerSugerenciaMinMaxRancho({
+            idRancho: ranchoSel,
+            area: areaSel,
+          });
+
+          let conSugerencia = 0;
+
+          for (const p of bajoStock) {
+            const box = document.getElementById(`sug-minmax-${p.codigo_barras}`);
+            if (!box) continue;
+
+            const sug = mapaSug.get(p.codigo_barras);
+            if (!sug) {
+              box.innerHTML =
+                '<span class="text-[11px] text-slate-400">Sin salidas registradas en los últimos 60 días</span>';
+              continue;
+            }
+
+            conSugerencia++;
+            const badgeTendencia =
+              sug.tendencia === "ALZA"
+                ? '<span class="text-amber-800 font-bold">📈 Temporada alta</span>'
+                : sug.tendencia === "BAJA"
+                  ? '<span class="text-blue-700 font-bold">📉 Temporada baja</span>'
+                  : '<span class="text-slate-600 font-bold">➡️ Ritmo estable</span>';
+
+            box.innerHTML = `
+              <div class="inline-flex flex-wrap items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1 text-[11px]">
+                ${badgeTendencia}
+                <span class="text-slate-700">Sugerido: <b>Mín ${sug.min_sugerido}</b> • <b>Máx ${sug.max_sugerido}</b></span>
+                ${
+                  esAdmin
+                    ? `<button type="button"
+                        data-code="${p.codigo_barras}"
+                        data-min="${sug.min_sugerido}"
+                        data-max="${sug.max_sugerido}"
+                        class="btn-aplicar-minmax bg-slate-900 hover:bg-emerald-700 text-white font-bold px-2 py-0.5 rounded cursor-pointer">
+                        Aplicar
+                      </button>`
+                    : ""
+                }
+              </div>`;
+          }
+
+          container.querySelectorAll(".btn-aplicar-minmax").forEach((b) => {
+            b.addEventListener("click", async () => {
+              const prodTarget = bajoStock.find(
+                (item) => item.codigo_barras === b.dataset.code,
+              );
+              if (!prodTarget) return;
+
+              b.disabled = true;
+              b.textContent = "Guardando...";
+              try {
+                await actualizarProductoCatalogo(prodTarget.codigo_barras, {
+                  nombre: prodTarget.nombre,
+                  principio_activo: prodTarget.principio_activo || "",
+                  categoria: prodTarget.categoria,
+                  unidad_medida: prodTarget.unidad_medida,
+                  stock_minimo: Number(b.dataset.min),
+                  stock_maximo: Number(b.dataset.max),
+                  costo_unitario: Number(prodTarget.costo_unitario || 0),
+                });
+                mostrarToast(
+                  `Mín/Máx actualizado para ${prodTarget.nombre} (${b.dataset.min} / ${b.dataset.max}).`,
+                  "success",
+                );
+                await appHooks.actualizarContadorAlertas();
+                renderVistaAlertas(container);
+              } catch (errUpd) {
+                mostrarToast(errUpd.message, "error");
+                b.disabled = false;
+                b.textContent = "Aplicar";
+              }
+            });
+          });
+
+          mostrarToast(
+            `Cálculo listo: ${conSugerencia} producto(s) con historial de salidas.`,
+            "info",
+          );
+        } catch (errCalc) {
+          mostrarToast(errCalc.message, "error");
+        } finally {
+          btnCalc.disabled = false;
+          btnCalc.textContent = "📊 Calcular Mín/Máx Temporada";
+        }
       });
 
     container.querySelectorAll(".btn-ir-producto").forEach((btn) => {
@@ -1631,7 +1899,7 @@ export async function renderVistaGlobalAdmin(container) {
                         </div>`;
                     })
                     .join("")
-                : `<p class="text-xs text-slate-400">Sin consumos valorizados en los últimos 30 días.</p>`
+                : '<p class="text-xs text-slate-400">Sin consumos valorizados en los últimos 30 días.</p>'
             }
           </div>
 
@@ -1654,7 +1922,7 @@ export async function renderVistaGlobalAdmin(container) {
                         </div>`,
                     )
                     .join("")
-                : `<p class="text-xs text-slate-400">Aún no hay salidas registradas en los últimos 30 días.</p>`
+                : '<p class="text-xs text-slate-400">Aún no hay salidas registradas en los últimos 30 días.</p>'
             }
           </div>
         </div>

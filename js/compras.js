@@ -35,20 +35,26 @@ function generarFolioSolicitud(ranchoId) {
 export async function crearSolicitudDesdeFaltantes(
   ranchoId = state.activeRanchId,
   areaFilter = state.activeAreaFilter,
+  itemsSeleccionados = null,
 ) {
   const db = getDb();
   if (!db) return null;
 
-  const { bajoStock } = await obtenerAlertasRancho(ranchoId, areaFilter);
-  if (!bajoStock || !bajoStock.length) {
-    mostrarToast("No hay productos con bajo stock para solicitar.", "info");
+  let listaBase = itemsSeleccionados;
+  if (!Array.isArray(listaBase)) {
+    const res = await obtenerAlertasRancho(ranchoId, areaFilter);
+    listaBase = res.bajoStock || [];
+  }
+
+  if (!listaBase.length) {
+    mostrarToast("No hay productos seleccionados para solicitar.", "warning");
     return null;
   }
 
   const areaFinal =
     areaFilter && areaFilter !== "TODAS"
       ? areaFilter
-      : bajoStock[0].area || "FARMACIA";
+      : listaBase[0].area || "FARMACIA";
 
   const folio = generarFolioSolicitud(ranchoId);
   const { data: sol, error: errSol } = await db
@@ -60,7 +66,7 @@ export async function crearSolicitudDesdeFaltantes(
       solicitado_por:
         state.currentUser?.nombre || state.currentUser?.id_usuario || "Usuario",
       estado: "SOLICITADA",
-      observaciones: "Generada automáticamente desde alertas de bajo stock",
+      observaciones: "Generada desde alertas de bajo stock",
     })
     .select("id_solicitud, folio_solicitud")
     .single();
@@ -70,7 +76,7 @@ export async function crearSolicitudDesdeFaltantes(
     return null;
   }
 
-  const partidas = bajoStock.map((p) => {
+  const partidas = listaBase.map((p) => {
     const pedir =
       Number(p.cantidad_pedir || 0) > 0
         ? Number(p.cantidad_pedir)
