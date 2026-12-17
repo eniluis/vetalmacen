@@ -31,6 +31,13 @@ import {
 } from "./helpers.js?v=1";
 import { CORRALES_VACUNAS } from "./escaner-vale.js?v=1";
 
+function obtenerCostoUnitarioReal(prod) {
+  if (!prod) return 0;
+  const costo = Number(prod.costo_unitario || 0);
+  const factor = Number(prod.factor_conversion || 1);
+  return factor > 0 ? costo / factor : costo;
+}
+
 function imprimirReporteExistencias({
   lotes,
   ranchoNombre,
@@ -121,7 +128,7 @@ function imprimirReporteExistencias({
           size: letter portrait;
           margin: 12mm;
         }
-        * {
+- {
           box-sizing: border-box;
           margin: 0;
           padding: 0;
@@ -915,7 +922,7 @@ export async function renderVistaKardex(container) {
         const prod = m.productos_almacen || {};
         const lote = m.inventario_lotes || {};
         const valorMov =
-          Number(m.cantidad || 0) * Number(prod.costo_unitario || 0);
+          Number(m.cantidad || 0) * obtenerCostoUnitarioReal(prod);
         const fechaFmt = new Date(m.fecha_movimiento).toLocaleString("es-MX", {
           day: "2-digit",
           month: "2-digit",
@@ -1569,7 +1576,7 @@ export async function renderVistaSincronizacion(container) {
 
       const filasStock = lotesActuales.map((l) => {
         const prod = l.productos_almacen || {};
-        const costo = Number(prod.costo_unitario || 0);
+        const costo = obtenerCostoUnitarioReal(prod);
         const cant = Number(l.existencia_actual || 0);
         return [
           l.codigo_barras,
@@ -1731,7 +1738,7 @@ export async function renderVistaGlobalAdmin(container) {
     for (const l of lotes) {
       const p = mapaProd.get(l.codigo_barras);
       const importe =
-        Number(l.existencia_actual) * Number(p ? p.costo_unitario || 0 : 0);
+        Number(l.existencia_actual) * obtenerCostoUnitarioReal(p);
       valorInventarioGlobal += importe;
       if ((l.area || "FARMACIA") === "ALMACEN") valorAlmacenGlobal += importe;
       else valorFarmaciaGlobal += importe;
@@ -1739,7 +1746,7 @@ export async function renderVistaGlobalAdmin(container) {
 
     for (const m of movsRecientes) {
       const p = mapaProd.get(m.codigo_barras);
-      const costo = p ? Number(p.costo_unitario || 0) : 0;
+      const costo = obtenerCostoUnitarioReal(p);
       const importe = Number(m.cantidad || 0) * costo;
       const esTraspaso = (m.motivo_destino || "").startsWith("Traspaso");
 
@@ -1784,9 +1791,7 @@ export async function renderVistaGlobalAdmin(container) {
           .reduce((acc, l) => {
             const p = mapaProd.get(l.codigo_barras);
             return (
-              acc +
-              Number(l.existencia_actual) *
-                Number(p ? p.costo_unitario || 0 : 0)
+              acc + Number(l.existencia_actual) * obtenerCostoUnitarioReal(p)
             );
           }, 0);
         const valAlm = lotesRancho
@@ -1794,9 +1799,7 @@ export async function renderVistaGlobalAdmin(container) {
           .reduce((acc, l) => {
             const p = mapaProd.get(l.codigo_barras);
             return (
-              acc +
-              Number(l.existencia_actual) *
-                Number(p ? p.costo_unitario || 0 : 0)
+              acc + Number(l.existencia_actual) * obtenerCostoUnitarioReal(p)
             );
           }, 0);
 
@@ -1862,7 +1865,8 @@ export async function renderVistaGlobalAdmin(container) {
           })
           .join("");
 
-        const valorTotalProd = sumaGlobal * Number(p.costo_unitario || 0);
+        const costoReal = obtenerCostoUnitarioReal(p);
+        const valorTotalProd = sumaGlobal * costoReal;
 
         return `
           <tr class="border-b border-slate-100 hover:bg-slate-50 text-xs">
@@ -1871,7 +1875,7 @@ export async function renderVistaGlobalAdmin(container) {
                 <span class="text-[10px] px-1.5 py-0.5 rounded mr-1 ${p.area === "ALMACEN" ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}">${p.area || "FARMACIA"}</span>
                 ${p.nombre}
               </div>
-              <div class="text-[11px] text-slate-400 font-mono">${p.codigo_barras} • ${p.unidad_medida} • Costo: ${formatoMoneda(p.costo_unitario)}</div>
+              <div class="text-[11px] text-slate-400 font-mono">${p.codigo_barras} • ${p.unidad_medida} • Costo: ${formatoMoneda(costoReal)}${Number(p.factor_conversion || 1) > 1 ? ` (Envase: ${formatoMoneda(p.costo_unitario)} / ${p.factor_conversion})` : ""}</div>
             </td>
             ${celdasRanchos}
             <td class="py-3 px-4 text-center font-extrabold text-emerald-700 bg-emerald-50/30">${sumaGlobal}</td>

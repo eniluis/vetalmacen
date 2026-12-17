@@ -13,6 +13,20 @@ function aplicarFiltroArea(query, area = state.activeAreaFilter) {
   return query;
 }
 
+async function fetchAllRows(buildQuery, pageSize = 1000) {
+  let all = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+    if (error) throw error;
+    if (!data || data.length === 0) break;
+    all = all.concat(data);
+    if (data.length < pageSize) break;
+    from += pageSize;
+  }
+  return all;
+}
+
 export function cargarColaOffline() {
   try {
     const raw = localStorage.getItem(OFFLINE_QUEUE_KEY);
@@ -475,6 +489,7 @@ export async function obtenerExistenciasRancho(
       stock_minimo: 0,
       stock_maximo: 0,
       costo_unitario: 0,
+      factor_conversion: 1,
     },
   }));
 
@@ -500,7 +515,7 @@ export async function obtenerHistorialKardex(
 
   let qProd = supabase
     .from("productos_almacen")
-    .select("codigo_barras, nombre, unidad_medida, costo_unitario")
+    .select("codigo_barras, nombre, unidad_medida, costo_unitario, factor_conversion")
     .range(0, 9999);
   qProd = aplicarFiltroArea(qProd, area);
 
@@ -525,6 +540,7 @@ export async function obtenerHistorialKardex(
       nombre: m.codigo_barras,
       unidad_medida: "",
       costo_unitario: 0,
+      factor_conversion: 1,
     },
     inventario_lotes: mapaLote.get(m.id_lote_interno) || { numero_lote: "N/A" },
   }));
@@ -679,45 +695,40 @@ export async function marcarMovimientosExportados(idsMovimientos) {
 export async function obtenerResumenGlobalRanchos(
   area = state.activeAreaFilter,
 ) {
-  let qProd = supabase
-    .from("productos_almacen")
-    .select("*")
-    .eq("activo", true)
-    .order("nombre")
-    .range(0, 9999);
-  qProd = aplicarFiltroArea(qProd, area);
+  const productos = await fetchAllRows(() => {
+    let q = supabase
+      .from("productos_almacen")
+      .select("*")
+      .eq("activo", true)
+      .order("nombre");
+    return aplicarFiltroArea(q, area);
+  });
 
-  const { data: productos, error: errProd } = await qProd;
-  if (errProd) throw errProd;
-
-  let qLotes = supabase
-    .from("inventario_lotes")
-    .select("*")
-    .gt("existencia_actual", 0)
-    .order("fecha_caducidad", { ascending: true })
-    .range(0, 9999);
-  qLotes = aplicarFiltroArea(qLotes, area);
-
-  const { data: lotes, error: errLotes } = await qLotes;
-  if (errLotes) throw errLotes;
+  const lotes = await fetchAllRows(() => {
+    let q = supabase
+      .from("inventario_lotes")
+      .select("*")
+      .gt("existencia_actual", 0)
+      .order("fecha_caducidad", { ascending: true });
+    return aplicarFiltroArea(q, area);
+  });
 
   const hace30Dias = new Date();
   hace30Dias.setDate(hace30Dias.getDate() - 30);
 
-  let qMovs = supabase
-    .from("movimientos_inventario")
-    .select("*")
-    .gte("fecha_movimiento", hace30Dias.toISOString())
-    .order("fecha_movimiento", { ascending: false })
-    .range(0, 9999);
-  qMovs = aplicarFiltroArea(qMovs, area);
-
-  const { data: movsRecientes } = await qMovs;
+  const movsRecientes = await fetchAllRows(() => {
+    let q = supabase
+      .from("movimientos_inventario")
+      .select("*")
+      .gte("fecha_movimiento", hace30Dias.toISOString())
+      .order("fecha_movimiento", { ascending: false });
+    return aplicarFiltroArea(q, area);
+  });
 
   return {
-    productos: productos || [],
-    lotes: lotes || [],
-    movsRecientes: movsRecientes || [],
+    productos,
+    lotes,
+    movsRecientes,
   };
 }
 
