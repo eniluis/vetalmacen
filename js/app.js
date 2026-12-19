@@ -507,7 +507,7 @@ async function cambiarVista(vista) {
   if (vista === "mis-entradas") renderVistaMisEntradas(container);
   if (vista === "escaner") renderVistaEscaner(container);
   if (vista === "historial-protocolos")
-    renderVistaProtocolosAplicados(container);
+    renderVistaProtocolosAplicados(container);                                    
   if (vista === "historial-vacunas") renderVistaVacunasAplicadas(container);
   if (vista === "existencias") renderVistaExistencias(container);
   if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");

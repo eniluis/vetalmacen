@@ -35,6 +35,36 @@ function getDb() {
   return db;
 }
 
+function obtenerCostoUnitarioRealProducto(prod) {
+  if (!prod) return 0;
+  const costo = Number(prod.costo_unitario || 0);
+  const factor = Number(prod.factor_conversion || 1);
+  return factor > 0 ? costo / factor : costo;
+}
+
+async function obtenerMapaCatalogoPorCodigos(db, codigos) {
+  const mapa = new Map();
+  if (!db || !codigos || !codigos.length) return mapa;
+
+  const unicos = Array.from(new Set(codigos.filter(Boolean)));
+  const chunkSize = 200;
+
+  for (let i = 0; i < unicos.length; i += chunkSize) {
+    const lote = unicos.slice(i, i + chunkSize);
+    const { data, error } = await db
+      .from("productos_almacen")
+      .select(
+        "codigo_barras, nombre, unidad_medida, unidad_compra, factor_conversion, costo_unitario, proveedor_default",
+      )
+      .in("codigo_barras", lote);
+
+    if (!error && Array.isArray(data)) {
+      data.forEach((p) => mapa.set(p.codigo_barras, p));
+    }
+  }
+  return mapa;
+}
+
 function generarFolioSolicitud(ranchoId) {
   const pref = String(ranchoId || "RCH").slice(0, 3).toUpperCase();
   const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
@@ -114,6 +144,7 @@ export async function crearSolicitudDesdeFaltantes(
               (Number(p.stock_minimo || 1) - Number(p.stock_total || 0)).toFixed(3),
             ),
           );
+    const costoRealUnit = obtenerCostoUnitarioRealProducto(p);
     return {
       id_solicitud: sol.id_solicitud,
       codigo_barras: p.codigo_barras,
@@ -122,7 +153,7 @@ export async function crearSolicitudDesdeFaltantes(
       cantidad_solicitada: pedir,
       cantidad_pedida: pedir,
       cantidad_recibida: 0,
-      costo_unitario: Number(p.costo_unitario || 0),
+      costo_unitario: Number(costoRealUnit.toFixed(4)),
       proveedor_sugerido: p.proveedor_default || null,
     };
   });
@@ -165,7 +196,62 @@ async function obtenerSolicitudes(ranchoId, estados = null) {
     console.error("Error consultando solicitudes:", error);
     return [];
   }
-  return data || [];
+
+  const solicitudes = data || [];
+
+  // Enriquecer partidas con costo real, factor_conversion, unidad_compra y proveedor_default desde catálogo
+  const codigos = [];
+  for (const s of solicitudes) {
+    for (const d of s.solicitudes_compra_detalle || []) {
+      if (d.codigo_barras) codigos.push(d.codigo_barras);
+    }
+  }
+
+  const mapaCat = await obtenerMapaCatalogoPorCodigos(db, codigos);
+
+  for (const s of solicitudes) {
+    const dets = s.solicitudes_compra_detalle || [];
+    const provsEnOrden = new Set();
+
+    for (const d of dets) {
+      const cat = mapaCat.get(d.codigo_barras);
+      if (cat) {
+        const factor = Number(cat.factor_conversion || 1) > 0
+          ? Number(cat.factor_conversion)
+          : 1;
+        const costoEnvase = Number(cat.costo_unitario || 0);
+        const costoUnitReal = factor > 0 ? costoEnvase / factor : costoEnvase;
+
+        d._factor_conversion = factor;
+        d._unidad_compra = cat.unidad_compra || "";
+        d._costo_envase = costoEnvase;
+
+        if (!Number(d.costo_unitario || 0) && costoUnitReal > 0) {
+          d.costo_unitario = Number(costoUnitReal.toFixed(4));
+        }
+
+        if (!d.proveedor_sugerido && cat.proveedor_default) {
+          d.proveedor_sugerido = cat.proveedor_default;
+        }
+      } else {
+        d._factor_conversion = 1;
+        d._unidad_compra = "";
+        d._costo_envase = Number(d.costo_unitario || 0);
+      }
+
+      if (d.proveedor_sugerido) {
+        provsEnOrden.add(String(d.proveedor_sugerido).trim());
+      }
+    }
+
+    if (!s.proveedor && provsEnOrden.size === 1) {
+      s._proveedor_auto = Array.from(provsEnOrden)[0];
+    } else {
+      s._proveedor_auto = "";
+    }
+  }
+
+  return solicitudes;
 }
 
 async function obtenerProveedoresConocidos(db) {
@@ -175,12 +261,12 @@ async function obtenerProveedoresConocidos(db) {
       .from("productos_almacen")
       .select("proveedor_default")
       .not("proveedor_default", "is", null)
-      .limit(500),
+      .limit(1000),
     db
       .from("solicitudes_compra")
       .select("proveedor")
       .not("proveedor", "is", null)
-      .limit(200),
+      .limit(500),
   ]);
 
   const setProvs = new Set();
@@ -228,15 +314,19 @@ function exportarExcelSolicitud(sol) {
   const filas = detalles.map((d, i) => {
     const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
     const costo = Number(d.costo_unitario || 0);
+    const factor = Number(d._factor_conversion || 1);
+    const envasesSug = factor > 1 ? Math.ceil(cantBase / factor) : cantBase;
+    const uCompra = d._unidad_compra || d.unidad_medida;
     return [
       i + 1,
       d.codigo_barras,
       d.nombre_producto,
       d.descripcion_secundaria || "",
       d.unidad_medida,
-      d.proveedor_sugerido || sol.proveedor || "",
+      d.proveedor_sugerido || sol.proveedor || sol._proveedor_auto || "",
       Number(d.cantidad_solicitada || 0),
       cantBase,
+      factor > 1 ? `${envasesSug} ${uCompra}` : `${cantBase} ${d.unidad_medida}`,
       Number(d.cantidad_recibida || 0),
       costo,
       Number((cantBase * costo).toFixed(2)),
@@ -249,22 +339,23 @@ function exportarExcelSolicitud(sol) {
       {
         nombreHoja: "Orden_Compra",
         titulo: `REQUISICIÓN / ORDEN DE COMPRA — ${sol.folio_solicitud}`,
-        subtitulo: `Rancho: ${ranchoNombre} • Área: ${sol.area} • Proveedor: ${sol.proveedor || "Por asignar"} • Fecha Req.: ${sol.fecha_requerida || "N/A"} • Estado: ${sol.estado}`,
+        subtitulo: `Rancho: ${ranchoNombre} • Área: ${sol.area} • Proveedor: ${sol.proveedor || sol._proveedor_auto || "Por asignar"} • Fecha Req.: ${sol.fecha_requerida || "N/A"} • Estado: ${sol.estado}`,
         encabezados: [
           "#",
           "Código",
           "Producto",
           "Alias / Desc. Secundaria",
-          "Unidad",
+          "Unidad Base",
           "Proveedor",
           "Cant. Solicitada",
-          "Cant. Pedida",
+          "Cant. Pedida (Base)",
+          "Equiv. Envases Compra",
           "Cant. Recibida",
-          "Costo Unit.",
+          "Costo Unit. Base",
           "Subtotal Pedido",
         ],
         filas,
-        formatosMoneda: [9, 10],
+        formatosMoneda: [10, 11],
       },
     ],
   });
@@ -339,7 +430,7 @@ export async function renderVistaRequisiciones(container) {
                   <div class="font-extrabold text-xs text-slate-900 leading-snug">${item.nombre_producto}</div>
                   <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                     <span class="font-mono text-[10px] text-slate-400">${item.codigo_barras}</span>
-                    • ${cant} ${item.unidad_medida} • ${formatoMoneda(cost)} •
+- ${cant} ${item.unidad_medida} • ${formatoMoneda(cost)} •
                     <span class="font-bold text-slate-800">Subtotal: ${formatoMoneda(sub)}</span>
                   </div>
                   ${item.proveedor_sugerido ? `<div class="text-[10px] text-rose-700 font-semibold mt-0.5">🏭 ${item.proveedor_sugerido}</div>` : ""}
@@ -432,7 +523,7 @@ export async function renderVistaRequisiciones(container) {
               <div class="px-4 pb-3 pt-1.5 bg-rose-50/30 border-t border-rose-100 space-y-1.5">
                 <div class="text-[11px] text-slate-500 flex flex-wrap justify-between gap-2 pb-1">
                   <span>Solicitó: <b class="text-slate-700">${sol.solicitado_por}</b></span>
-                  ${sol.proveedor ? `<span>Proveedor: <b class="text-rose-800">${sol.proveedor}</b></span>` : ""}
+                  ${sol.proveedor || sol._proveedor_auto ? `<span>Proveedor: <b class="text-rose-800">${sol.proveedor || sol._proveedor_auto}</b></span>` : ""}
                 </div>
                 ${partidasResumen}
               </div>
@@ -778,12 +869,19 @@ export async function renderVistaRequisiciones(container) {
                     ).toFixed(3),
                   ),
                 );
+          const costoRealUnit = obtenerCostoUnitarioRealProducto(p);
 
           const yaExiste = borradorSolicitudItems.find(
             (x) => x.codigo_barras === p.codigo_barras,
           );
           if (yaExiste) {
             yaExiste.cantidad_solicitada = pedir;
+            if (!Number(yaExiste.costo_unitario || 0) && costoRealUnit > 0) {
+              yaExiste.costo_unitario = Number(costoRealUnit.toFixed(4));
+            }
+            if (!yaExiste.proveedor_sugerido && p.proveedor_default) {
+              yaExiste.proveedor_sugerido = p.proveedor_default;
+            }
           } else {
             borradorSolicitudItems.push({
               codigo_barras: p.codigo_barras,
@@ -791,7 +889,7 @@ export async function renderVistaRequisiciones(container) {
               descripcion_secundaria: "",
               unidad_medida: p.unidad_medida || "Pieza",
               cantidad_solicitada: pedir,
-              costo_unitario: Number(p.costo_unitario || 0),
+              costo_unitario: Number(costoRealUnit.toFixed(4)),
               proveedor_sugerido: p.proveedor_default || "",
               area: "FARMACIA",
             });
@@ -847,7 +945,7 @@ export async function renderVistaRequisiciones(container) {
     document.getElementById("req-codigo").value = prod.codigo_barras;
     document.getElementById("req-descripcion").value = prod.nombre;
     document.getElementById("req-costo").value = Number(
-      prod.costo_unitario || 0,
+      obtenerCostoUnitarioRealProducto(prod).toFixed(4),
     );
     if (prod.proveedor_default) {
       document.getElementById("req-proveedor").value = prod.proveedor_default;
@@ -1143,7 +1241,9 @@ export async function renderVistaCompras(container) {
               })
             : "";
 
-          const searchStr = `${sol.folio_solicitud || ""} ${sol.proveedor || ""} ${sol.solicitado_por || ""} ${dets.map((d) => `${d.nombre_producto} ${d.codigo_barras}`).join(" ")}`
+          const provMostrar = sol.proveedor || sol._proveedor_auto || "";
+
+          const searchStr = `${sol.folio_solicitud || ""} ${provMostrar} ${sol.solicitado_por || ""} ${dets.map((d) => `${d.nombre_producto} ${d.codigo_barras} ${d.proveedor_sugerido || ""}`).join(" ")}`
             .toLowerCase()
             .replace(/"/g, "");
 
@@ -1154,15 +1254,24 @@ export async function renderVistaCompras(container) {
               );
               const costU = Number(d.costo_unitario || 0);
               const subLinea = cantPed * costU;
+              const factor = Number(d._factor_conversion || 1);
+              const uCompra = d._unidad_compra || "Envase";
+              const equivHtml =
+                factor > 1
+                  ? `<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">
+                      ≈ ${Math.ceil(cantPed / factor)} ${uCompra}(s) (${formatoMoneda(d._costo_envase || costU * factor)} / ${uCompra})
+                    </div>`
+                  : "";
               return `
               <div class="grid grid-cols-12 gap-2 items-center py-2 border-b border-rose-100/70 last:border-0 text-xs" data-det-row="${d.id_detalle}">
                 <div class="col-span-4 font-semibold text-slate-800">
                   <div class="truncate">${d.nombre_producto}</div>
                   <div class="font-mono text-[10px] text-slate-400">
                     ${d.codigo_barras} (${d.unidad_medida})
-                    ${d.proveedor_sugerido ? `• 🏭 ${d.proveedor_sugerido}` : ""}
+                    ${d.proveedor_sugerido ? `• <span class="text-rose-700 font-semibold">🏭 ${d.proveedor_sugerido}</span>` : ""}
                     ${d.descripcion_secundaria ? `• Alias: ${d.descripcion_secundaria}` : ""}
                   </div>
+                  ${equivHtml}
                 </div>
                 <div class="col-span-2 text-center font-mono">
                   Sol: <b>${d.cantidad_solicitada}</b>
@@ -1174,7 +1283,7 @@ export async function renderVistaCompras(container) {
                     class="inp-det-compra w-full text-center font-bold border border-slate-200 focus:border-rose-500 focus:outline-none rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500 tabular-nums" />
                 </div>
                 <div class="col-span-2">
-                  <input type="number" step="0.01" min="0" data-det-id="${d.id_detalle}" data-campo="costo_unitario"
+                  <input type="number" step="0.0001" min="0" data-det-id="${d.id_detalle}" data-campo="costo_unitario"
                     value="${costU}"
                     ${bloqueadoEdicion ? "disabled" : ""}
                     class="inp-det-compra w-full text-right border border-slate-200 focus:border-rose-500 focus:outline-none rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500 tabular-nums" />
@@ -1218,7 +1327,7 @@ export async function renderVistaCompras(container) {
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-rose-50/40 p-3 rounded-xl border border-rose-100">
                 <div>
                   <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Proveedor</label>
-                  <input type="text" list="datalist-provs-compras" data-sol-prov="${sol.id_solicitud}" value="${sol.proveedor || ""}"
+                  <input type="text" list="datalist-provs-compras" data-sol-prov="${sol.id_solicitud}" value="${provMostrar}"
                     placeholder="Nombre del proveedor"
                     ${bloqueadoEdicion ? "disabled" : ""}
                     class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-500" />
@@ -1240,7 +1349,7 @@ export async function renderVistaCompras(container) {
                           🛒 Guardar y Marcar En Pedido
                         </button>`
                       : `<span class="text-xs text-slate-600 font-semibold py-2">
-                          ${sol.proveedor ? `🏭 Prov.: ${sol.proveedor}` : "Sin proveedor"}
+                          ${provMostrar ? `🏭 Prov.: ${provMostrar}` : "Sin proveedor"}
                           ${sol.folio_factura ? ` • Fact.: ${sol.folio_factura}` : ""}
                         </span>`
                   }
@@ -1552,7 +1661,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
                     value="${pendiente}"
                     class="w-full rounded-lg border-2 border-rose-500 bg-white px-2 py-1 text-xs font-extrabold text-right" />
                 </div>
-                <button type="button" data-recibir-det="${d.id_detalle}" data-sol-id="${ped.id_solicitud}" data-folio="${ped.folio_solicitud}" data-area="${ped.area}" data-code="${d.codigo_barras}" data-nombre="${d.nombre_producto}" data-unidad="${d.unidad_medida}" data-costo="${d.costo_unitario || 0}" data-prov="${ped.proveedor || ""}" data-objetivo="${objetivo}" data-yarec="${yaRec}"
+                <button type="button" data-recibir-det="${d.id_detalle}" data-sol-id="${ped.id_solicitud}" data-folio="${ped.folio_solicitud}" data-area="${ped.area}" data-code="${d.codigo_barras}" data-nombre="${d.nombre_producto}" data-unidad="${d.unidad_medida}" data-costo="${d.costo_unitario || 0}" data-prov="${ped.proveedor || ped._proveedor_auto || ""}" data-objetivo="${objetivo}" data-yarec="${yaRec}"
                   class="btn-recibir-partida bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1.5 rounded-lg cursor-pointer">
                   ✓
                 </button>
@@ -1567,7 +1676,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
             <div class="flex items-center gap-2">
               <span class="font-mono font-extrabold text-sm text-slate-900">${ped.folio_solicitud}</span>
               ${badgeEstadoSolicitud(ped.estado)}
-              <span class="text-xs text-slate-600">Prov: <b>${ped.proveedor || "N/A"}</b></span>
+              <span class="text-xs text-slate-600">Prov: <b>${ped.proveedor || ped._proveedor_auto || "N/A"}</b></span>
             </div>
             <span class="text-xs text-slate-500">Área: <b>${ped.area}</b></span>
           </div>
