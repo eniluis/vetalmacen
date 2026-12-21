@@ -80,7 +80,7 @@ export async function renderVistaProtocolosAplicados(container) {
   `;
 
   try {
-    const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
+    const movs = await obtenerHistorialKardex(state.activeRanchId, 1500, area);
 
     // SOLO vales que realmente salieron como Protocolo registrado
     const movsProtocolos = (movs || []).filter((m) => {
@@ -446,14 +446,20 @@ export async function renderVistaVacunasAplicadas(container) {
   `;
 
   try {
-    const movs = await obtenerHistorialKardex(state.activeRanchId, 300, area);
+    // 1. Subir el límite para que no se oculten jornadas de días anteriores
+    const movs = await obtenerHistorialKardex(state.activeRanchId, 1500, area);
 
+    // 2. Aceptar tanto "Vacunación:" como vales registrados manualmente con "VACUNA" / "VACUNAS"
     const movsVacunas = (movs || []).filter((m) => {
       if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
         return false;
       }
-      const dest = String(m.motivo_destino || "");
-      return dest.includes("Vacunación:");
+      const dest = String(m.motivo_destino || "").toUpperCase();
+      return (
+        dest.includes("VACUNACIÓN:") ||
+        dest.includes("VACUNACION:") ||
+        dest.includes("VACUNA")
+      );
     });
 
     const gruposMap = new Map();
@@ -477,8 +483,14 @@ export async function renderVistaVacunasAplicadas(container) {
           vacas = seg.replace("Vacas:", "").trim();
         } else if (seg.startsWith("Médico:")) {
           medico = seg.replace("Médico:", "").trim();
-        } else if (seg.startsWith("Vacunación:")) {
-          kitTxt = seg.replace("Vacunación:", "").trim();
+        } else if (
+          seg.startsWith("Vacunación:") ||
+          seg.startsWith("Vacunacion:")
+        ) {
+          kitTxt = seg.replace(/Vacunaci[oó]n:/i, "").trim();
+        } else if (!kitTxt && seg.toUpperCase().includes("VACUNA")) {
+          // Respaldo para salidas manuales como "VACUNAS EN CRIANZA"
+          kitTxt = seg;
         }
       }
 
