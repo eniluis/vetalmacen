@@ -1331,6 +1331,20 @@ export async function renderVistaCompras(container) {
           const estaPagada =
             String(sol.estado_pago || "PENDIENTE").toUpperCase() === "PAGADA";
 
+          const provsDistintos = Array.from(
+            new Set(
+              dets.map((d) =>
+                String(d.proveedor_sugerido || "SIN PROVEEDOR")
+                  .trim()
+                  .toUpperCase(),
+              ),
+            ),
+          );
+          const puedeSepararPorProv =
+            puedeGestionarPedido &&
+            sol.estado === "SOLICITADA" &&
+            provsDistintos.length > 1;
+
           const searchStr = `${sol.folio_solicitud || ""} ${sol.folio_factura || ""} ${provMostrar} ${sol.solicitado_por || ""} ${dets.map((d) => `${d.nombre_producto} ${d.codigo_barras} ${d.proveedor_sugerido || ""}`).join(" ")}`
             .toLowerCase()
             .replace(/"/g, "");
@@ -1427,6 +1441,14 @@ export async function renderVistaCompras(container) {
                       ? `<button type="button" data-sol-pagar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
                           class="btn-marcar-pagada text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
                           ✓ Marcar Pagada
+                        </button>`
+                      : ""
+                  }
+                  ${
+                    puedeSepararPorProv
+                      ? `<button type="button" data-sol-separar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
+                          class="btn-separar-prov text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
+                          ✂️ Separar (${provsDistintos.length} prov.)
                         </button>`
                       : ""
                   }
@@ -1673,6 +1695,107 @@ export async function renderVistaCompras(container) {
 
       mostrarToast(`✅ Orden ${folio} marcada como PAGADA.`, "success");
       renderVistaCompras(container);
+    });
+  });
+
+  // Separar requisición grande en una orden independiente por proveedor
+  container.querySelectorAll(".btn-separar-prov").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!db || !puedeGestionarPedido) return;
+      const idSol = Number(btn.dataset.solSeparar);
+      const solObj = solicitudes.find((s) => Number(s.id_solicitud) === idSol);
+      if (!solObj) return;
+
+      const dets = solObj.solicitudes_compra_detalle || [];
+      const grupos = new Map();
+      for (const d of dets) {
+        const key =
+          String(d.proveedor_sugerido || "").trim().toUpperCase() ||
+          "SIN PROVEEDOR";
+        if (!grupos.has(key)) grupos.set(key, []);
+        grupos.get(key).push(d);
+      }
+
+      if (grupos.size <= 1) {
+        mostrarToast("Esta orden solo tiene un proveedor.", "info");
+        return;
+      }
+
+      const resumen = Array.from(grupos.entries())
+        .map(([prov, items]) => `• ${prov}: ${items.length} partida(s)`)
+        .join("\n");
+
+      if (
+        !confirm(
+          `¿Separar ${solObj.folio_solicitud} en ${grupos.size} órdenes independientes?\n\n${resumen}`,
+        )
+      ) {
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = "Separando...";
+
+      try {
+        const entradas = Array.from(grupos.entries());
+        const [provBase, _itemsBase] = entradas[0];
+
+        // 1) La orden original conserva el primer grupo
+        await db
+          .from("solicitudes_compra")
+          .update({
+            proveedor: provBase === "SIN PROVEEDOR" ? null : provBase,
+            observaciones: [
+              solObj.observaciones || "",
+              `[Separada por proveedor: ${provBase}]`,
+            ]
+              .filter(Boolean)
+              .join(" "),
+          })
+          .eq("id_solicitud", idSol);
+
+        // 2) Crear una orden hija por cada proveedor adicional y reasignar sus partidas
+        for (let i = 1; i < entradas.length; i++) {
+          const [provNombre, itemsGrupo] = entradas[i];
+          const nuevoFolio = `${solObj.folio_solicitud}-P${i + 1}`;
+
+          const { data: nuevaSol, error: errNueva } = await db
+            .from("solicitudes_compra")
+            .insert({
+              folio_solicitud: nuevoFolio,
+              id_rancho: solObj.id_rancho,
+              area: solObj.area,
+              proveedor: provNombre === "SIN PROVEEDOR" ? null : provNombre,
+              fecha_requerida: solObj.fecha_requerida || null,
+              tipo_compra: solObj.tipo_compra || "NORMAL",
+              observaciones: `Separada de ${solObj.folio_solicitud} (${provNombre})`,
+              solicitado_por: solObj.solicitado_por,
+              estado: "SOLICITADA",
+            })
+            .select("id_solicitud")
+            .single();
+
+          if (errNueva) throw errNueva;
+
+          const idsDetalle = itemsGrupo.map((d) => Number(d.id_detalle));
+          const { error: errMove } = await db
+            .from("solicitudes_compra_detalle")
+            .update({ id_solicitud: nuevaSol.id_solicitud })
+            .in("id_detalle", idsDetalle);
+
+          if (errMove) throw errMove;
+        }
+
+        mostrarToast(
+          `✂️ Orden ${solObj.folio_solicitud} separada en ${entradas.length} órdenes por proveedor.`,
+          "success",
+        );
+        renderVistaCompras(container);
+      } catch (err) {
+        mostrarToast("Error al separar orden: " + err.message, "error");
+        btn.disabled = false;
+        btn.textContent = `✂️ Separar (${grupos.size} prov.)`;
+      }
     });
   });
 
