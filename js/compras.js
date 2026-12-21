@@ -25,7 +25,7 @@ let borradorCabecera = {
   observacion: "",
   proveedorSugerido: "",
 };
-let filtroTabCompras = "PENDIENTES"; // PENDIENTES | EN_CAMINO | HISTORIAL
+let filtroTabCompras = "PENDIENTES"; // PENDIENTES | EN_CAMINO | POR_PAGAR | HISTORIAL
 
 function getDb() {
   const db = getSupabaseClientProtocolos();
@@ -35,11 +35,78 @@ function getDb() {
   return db;
 }
 
+/**
+ * Calcula la jerarquía de empaque:
+ * Caja/Bolsa (piezas_por_caja) -> Envase/Frasco (factor_conversion) -> Unidad base (ml/g/pza)
+ */
+function obtenerInfoEmpaque(prod) {
+  const factorEnvase =
+    Number(prod?.factor_conversion || prod?._factor_conversion || 1) > 0
+      ? Number(prod?.factor_conversion || prod?._factor_conversion || 1)
+      : 1;
+  const piezasCaja =
+    Number(prod?.piezas_por_caja || prod?._piezas_por_caja || 1) > 0
+      ? Number(prod?.piezas_por_caja || prod?._piezas_por_caja || 1)
+      : 1;
+  const factorTotal = factorEnvase * piezasCaja;
+
+  const uMayoreo = String(
+    prod?.unidad_mayoreo || prod?._unidad_mayoreo || "",
+  ).trim();
+  const uCompra = String(
+    prod?.unidad_compra || prod?._unidad_compra || "",
+  ).trim();
+  const uBase = String(prod?.unidad_medida || "Pieza").trim();
+
+  const unidadPedido =
+    piezasCaja > 1 && uMayoreo ? uMayoreo : uCompra || uBase;
+
+  return {
+    factorEnvase,
+    piezasCaja,
+    factorTotal,
+    uMayoreo,
+    uCompra,
+    uBase,
+    unidadPedido,
+  };
+}
+
 function obtenerCostoUnitarioRealProducto(prod) {
   if (!prod) return 0;
   const costo = Number(prod.costo_unitario || 0);
   const factor = Number(prod.factor_conversion || 1);
   return factor > 0 ? costo / factor : costo;
+}
+
+function calcularFechaVencimiento(condicion, fechaBaseIso = null) {
+  const diasMapa = {
+    CONTADO: 0,
+    CREDITO_15: 15,
+    CREDITO_30: 30,
+    CREDITO_45: 45,
+    CREDITO_60: 60,
+  };
+  const dias = diasMapa[condicion] ?? 0;
+  const base = fechaBaseIso ? new Date(fechaBaseIso) : new Date();
+  if (Number.isNaN(base.getTime())) return null;
+  base.setDate(base.getDate() + dias);
+  return base.toISOString().slice(0, 10);
+}
+
+function badgeEstadoPago(sol) {
+  if (sol.estado === "CANCELADA") return "";
+  const estadoPago = String(sol.estado_pago || "PENDIENTE").toUpperCase();
+  if (estadoPago === "PAGADA") {
+    return `<span class="inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-emerald-50 text-emerald-800 border-emerald-200">✓ Pagada</span>`;
+  }
+  const hoyIso = new Date().toISOString().slice(0, 10);
+  const vencida =
+    sol.fecha_vencimiento_pago && sol.fecha_vencimiento_pago < hoyIso;
+  if (vencida) {
+    return `<span class="inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200">⚠ Vencida (${sol.fecha_vencimiento_pago})</span>`;
+  }
+  return `<span class="inline-flex items-center text-[11px] font-bold px-2.5 py-0.5 rounded-full border bg-amber-50 text-amber-800 border-amber-200">💳 Pend. Pago${sol.fecha_vencimiento_pago ? ` (${sol.fecha_vencimiento_pago})` : ""}</span>`;
 }
 
 async function obtenerMapaCatalogoPorCodigos(db, codigos) {
@@ -54,7 +121,7 @@ async function obtenerMapaCatalogoPorCodigos(db, codigos) {
     const { data, error } = await db
       .from("productos_almacen")
       .select(
-        "codigo_barras, nombre, unidad_medida, unidad_compra, factor_conversion, costo_unitario, proveedor_default",
+        "codigo_barras, nombre, unidad_medida, unidad_compra, factor_conversion, unidad_mayoreo, piezas_por_caja, costo_unitario, proveedor_default",
       )
       .in("codigo_barras", lote);
 
@@ -199,7 +266,6 @@ async function obtenerSolicitudes(ranchoId, estados = null) {
 
   const solicitudes = data || [];
 
-  // Enriquecer partidas con costo real, factor_conversion, unidad_compra y proveedor_default desde catálogo
   const codigos = [];
   for (const s of solicitudes) {
     for (const d of s.solicitudes_compra_detalle || []) {
@@ -216,15 +282,24 @@ async function obtenerSolicitudes(ranchoId, estados = null) {
     for (const d of dets) {
       const cat = mapaCat.get(d.codigo_barras);
       if (cat) {
-        const factor = Number(cat.factor_conversion || 1) > 0
-          ? Number(cat.factor_conversion)
-          : 1;
+        const factor =
+          Number(cat.factor_conversion || 1) > 0
+            ? Number(cat.factor_conversion)
+            : 1;
+        const piezasCaja =
+          Number(cat.piezas_por_caja || 1) > 0
+            ? Number(cat.piezas_por_caja)
+            : 1;
         const costoEnvase = Number(cat.costo_unitario || 0);
         const costoUnitReal = factor > 0 ? costoEnvase / factor : costoEnvase;
 
         d._factor_conversion = factor;
+        d._piezas_por_caja = piezasCaja;
+        d._factor_total = factor * piezasCaja;
+        d._unidad_mayoreo = cat.unidad_mayoreo || "";
         d._unidad_compra = cat.unidad_compra || "";
         d._costo_envase = costoEnvase;
+        d._costo_mayoreo = costoEnvase * piezasCaja;
 
         if (!Number(d.costo_unitario || 0) && costoUnitReal > 0) {
           d.costo_unitario = Number(costoUnitReal.toFixed(4));
@@ -235,8 +310,12 @@ async function obtenerSolicitudes(ranchoId, estados = null) {
         }
       } else {
         d._factor_conversion = 1;
+        d._piezas_por_caja = 1;
+        d._factor_total = 1;
+        d._unidad_mayoreo = "";
         d._unidad_compra = "";
         d._costo_envase = Number(d.costo_unitario || 0);
+        d._costo_mayoreo = Number(d.costo_unitario || 0);
       }
 
       if (d.proveedor_sugerido) {
@@ -314,9 +393,9 @@ function exportarExcelSolicitud(sol) {
   const filas = detalles.map((d, i) => {
     const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
     const costo = Number(d.costo_unitario || 0);
-    const factor = Number(d._factor_conversion || 1);
-    const envasesSug = factor > 1 ? Math.ceil(cantBase / factor) : cantBase;
-    const uCompra = d._unidad_compra || d.unidad_medida;
+    const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+    const equivSug = factorTotal > 1 ? Math.ceil(cantBase / factorTotal) : cantBase;
+
     return [
       i + 1,
       d.codigo_barras,
@@ -326,7 +405,9 @@ function exportarExcelSolicitud(sol) {
       d.proveedor_sugerido || sol.proveedor || sol._proveedor_auto || "",
       Number(d.cantidad_solicitada || 0),
       cantBase,
-      factor > 1 ? `${envasesSug} ${uCompra}` : `${cantBase} ${d.unidad_medida}`,
+      factorTotal > 1
+        ? `${equivSug} ${unidadPedido}`
+        : `${cantBase} ${d.unidad_medida}`,
       Number(d.cantidad_recibida || 0),
       costo,
       Number((cantBase * costo).toFixed(2)),
@@ -339,7 +420,7 @@ function exportarExcelSolicitud(sol) {
       {
         nombreHoja: "Orden_Compra",
         titulo: `REQUISICIÓN / ORDEN DE COMPRA — ${sol.folio_solicitud}`,
-        subtitulo: `Rancho: ${ranchoNombre} • Área: ${sol.area} • Proveedor: ${sol.proveedor || sol._proveedor_auto || "Por asignar"} • Fecha Req.: ${sol.fecha_requerida || "N/A"} • Estado: ${sol.estado}`,
+        subtitulo: `Rancho: ${ranchoNombre} • Área: ${sol.area} • Proveedor: ${sol.proveedor || sol._proveedor_auto || "Por asignar"} • Factura: ${sol.folio_factura || "N/A"} • Pago: ${sol.metodo_pago || "N/A"} / ${sol.condicion_pago || "N/A"} (${sol.estado_pago || "PENDIENTE"}) • Estado: ${sol.estado}`,
         encabezados: [
           "#",
           "Código",
@@ -349,7 +430,7 @@ function exportarExcelSolicitud(sol) {
           "Proveedor",
           "Cant. Solicitada",
           "Cant. Pedida (Base)",
-          "Equiv. Envases Compra",
+          "Equiv. Cajas / Envases",
           "Cant. Recibida",
           "Costo Unit. Base",
           "Subtotal Pedido",
@@ -536,14 +617,12 @@ export async function renderVistaRequisiciones(container) {
 
   const inputBaseCls =
     "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-rose-500 focus:ring-2 focus:ring-rose-500/15 focus:outline-none transition";
-  const labelBaseCls =
-    "block text-[11px] font-bold text-slate-700 mb-1";
+  const labelBaseCls = "block text-[11px] font-bold text-slate-700 mb-1";
 
   container.innerHTML = `
     <datalist id="datalist-provs-req">${datalistProveedoresHtml}</datalist>
 
     <div class="space-y-5">
-      <!-- BARRA SUPERIOR DE INDICADORES KPI + BOTÓN AUTOLLENADO -->
       <div class="bg-white rounded-2xl border border-rose-100 shadow-xs p-4 sm:p-5">
         <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-12 gap-4 items-center">
           <div class="xl:col-span-2 border-b sm:border-b-0 sm:border-r border-rose-100 pb-3 sm:pb-0 sm:pr-4">
@@ -596,9 +675,7 @@ export async function renderVistaRequisiciones(container) {
         </div>
       </div>
 
-      <!-- CUERPO PRINCIPAL DIVIDIDO EN 2 COLUMNAS: CAPTURA IZQ + RESUMEN CARRITO DER -->
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <!-- COLUMNA IZQUIERDA (7 COLS): CAPTURA DE ARTÍCULO + REQUISICIONES RECIENTES -->
         <div class="lg:col-span-7 space-y-5">
           <div>
             <div class="text-[11px] font-extrabold uppercase tracking-wider text-rose-800/80 mb-2 px-1">
@@ -655,6 +732,7 @@ export async function renderVistaRequisiciones(container) {
                     <option value="Pieza">Pieza</option>
                     <option value="Frasco">Frasco</option>
                     <option value="Caja">Caja</option>
+                    <option value="Bolsa">Bolsa</option>
                     <option value="Mililitro (ml)">Mililitro (ml)</option>
                     <option value="Gramo (g)">Gramo (g)</option>
                     <option value="Litro">Litro</option>
@@ -729,7 +807,6 @@ export async function renderVistaRequisiciones(container) {
             </form>
           </div>
 
-          <!-- REQUISICIONES RECIENTES -->
           <div class="space-y-2.5">
             <div class="flex items-center justify-between px-1">
               <span class="text-[11px] font-extrabold uppercase tracking-wider text-rose-800/80">
@@ -743,7 +820,6 @@ export async function renderVistaRequisiciones(container) {
           </div>
         </div>
 
-        <!-- COLUMNA DERECHA (5 COLS): RESUMEN DE LA REQUISICIÓN (CARRITO ROSA) -->
         <div class="lg:col-span-5 lg:sticky lg:top-20">
           <div class="text-[11px] font-extrabold uppercase tracking-wider text-rose-800/80 mb-2 px-1">
             Resumen de la Requisición
@@ -1175,7 +1251,7 @@ export async function renderVistaRequisiciones(container) {
 }
 
 // ============================================================================
-// VISTA 2: COMPRAS E HISTORIAL DE COMPRAS (ESTILO ROSE & BLUSH)
+// VISTA 2: COMPRAS E HISTORIAL (CAPTURA EN CAJAS/ENVASES + CONTROL DE PAGOS)
 // ============================================================================
 export async function renderVistaCompras(container) {
   const db = getDb();
@@ -1198,6 +1274,12 @@ export async function renderVistaCompras(container) {
   const enCamino = solicitudes.filter(
     (s) => s.estado === "EN_PEDIDO" || s.estado === "RECIBIDA_PARCIAL",
   );
+  const porPagar = solicitudes.filter(
+    (s) =>
+      s.estado !== "SOLICITADA" &&
+      s.estado !== "CANCELADA" &&
+      String(s.estado_pago || "PENDIENTE").toUpperCase() !== "PAGADA",
+  );
   const historial = solicitudes.filter(
     (s) => s.estado === "RECIBIDA" || s.estado === "CANCELADA",
   );
@@ -1207,7 +1289,9 @@ export async function renderVistaCompras(container) {
       ? pendientes
       : filtroTabCompras === "EN_CAMINO"
         ? enCamino
-        : solicitudes;
+        : filtroTabCompras === "POR_PAGAR"
+          ? porPagar
+          : solicitudes;
 
   const tarjetasSolicitudes = listaActiva.length
     ? listaActiva
@@ -1242,26 +1326,38 @@ export async function renderVistaCompras(container) {
             : "";
 
           const provMostrar = sol.proveedor || sol._proveedor_auto || "";
+          const metodoPago = sol.metodo_pago || "TRANSFERENCIA";
+          const condicionPago = sol.condicion_pago || "CONTADO";
+          const estaPagada =
+            String(sol.estado_pago || "PENDIENTE").toUpperCase() === "PAGADA";
 
-          const searchStr = `${sol.folio_solicitud || ""} ${provMostrar} ${sol.solicitado_por || ""} ${dets.map((d) => `${d.nombre_producto} ${d.codigo_barras} ${d.proveedor_sugerido || ""}`).join(" ")}`
+          const searchStr = `${sol.folio_solicitud || ""} ${sol.folio_factura || ""} ${provMostrar} ${sol.solicitado_por || ""} ${dets.map((d) => `${d.nombre_producto} ${d.codigo_barras} ${d.proveedor_sugerido || ""}`).join(" ")}`
             .toLowerCase()
             .replace(/"/g, "");
 
           const partidasHtml = dets
             .map((d) => {
-              const cantPed = Number(
+              const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+              const cantPedBase = Number(
                 d.cantidad_pedida || d.cantidad_solicitada || 0,
               );
-              const costU = Number(d.costo_unitario || 0);
-              const subLinea = cantPed * costU;
-              const factor = Number(d._factor_conversion || 1);
-              const uCompra = d._unidad_compra || "Envase";
+              const costUBase = Number(d.costo_unitario || 0);
+
+              // Conversión automática redondeada hacia arriba a envases/cajas completos
+              const cantPedEnvase =
+                factorTotal > 1
+                  ? Math.ceil(cantPedBase / factorTotal)
+                  : Number(cantPedBase.toFixed(2));
+              const costUEnvase = Number((costUBase * factorTotal).toFixed(2));
+              const subLinea = cantPedEnvase * costUEnvase;
+
               const equivHtml =
-                factor > 1
+                factorTotal > 1
                   ? `<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">
-                      ≈ ${Math.ceil(cantPed / factor)} ${uCompra}(s) (${formatoMoneda(d._costo_envase || costU * factor)} / ${uCompra})
+                      1 ${unidadPedido} = ${factorTotal} ${d.unidad_medida} • Pedido: ${cantPedBase} ${d.unidad_medida}
                     </div>`
                   : "";
+
               return `
               <div class="grid grid-cols-12 gap-2 items-center py-2 border-b border-rose-100/70 last:border-0 text-xs" data-det-row="${d.id_detalle}">
                 <div class="col-span-4 font-semibold text-slate-800">
@@ -1275,22 +1371,35 @@ export async function renderVistaCompras(container) {
                 </div>
                 <div class="col-span-2 text-center font-mono">
                   Sol: <b>${d.cantidad_solicitada}</b>
+                  <div class="text-[10px] text-slate-400">${d.unidad_medida}</div>
                 </div>
                 <div class="col-span-2">
-                  <input type="number" step="0.01" min="0" data-det-id="${d.id_detalle}" data-campo="cantidad_pedida"
-                    value="${cantPed}"
+                  <div class="text-[10px] text-center font-bold text-rose-700 mb-0.5">${unidadPedido}</div>
+                  <input type="number" step="${factorTotal > 1 ? "1" : "0.01"}" min="0" data-det-id="${d.id_detalle}" data-campo="cantidad_pedida" data-factor="${factorTotal}"
+                    value="${cantPedEnvase}"
                     ${bloqueadoEdicion ? "disabled" : ""}
                     class="inp-det-compra w-full text-center font-bold border border-slate-200 focus:border-rose-500 focus:outline-none rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500 tabular-nums" />
                 </div>
                 <div class="col-span-2">
-                  <input type="number" step="0.0001" min="0" data-det-id="${d.id_detalle}" data-campo="costo_unitario"
-                    value="${costU}"
+                  <div class="text-[10px] text-right font-bold text-slate-500 mb-0.5">$ / ${unidadPedido}</div>
+                  <input type="number" step="0.01" min="0" data-det-id="${d.id_detalle}" data-campo="costo_unitario" data-factor="${factorTotal}"
+                    value="${costUEnvase}"
                     ${bloqueadoEdicion ? "disabled" : ""}
                     class="inp-det-compra w-full text-right border border-slate-200 focus:border-rose-500 focus:outline-none rounded-lg px-2 py-1.5 bg-white disabled:bg-slate-100 disabled:text-slate-500 tabular-nums" />
                 </div>
-                <div class="col-span-2 text-right font-mono text-[11px]">
-                  <div class="font-bold text-slate-800" data-det-sub="${d.id_detalle}">${formatoMoneda(subLinea)}</div>
-                  <div class="text-rose-700 font-semibold">Rec: ${d.cantidad_recibida || 0}</div>
+                <div class="col-span-2 flex items-center justify-end gap-1.5 font-mono text-[11px]">
+                  <div class="text-right">
+                    <div class="font-bold text-slate-800" data-det-sub="${d.id_detalle}">${formatoMoneda(subLinea)}</div>
+                    <div class="text-rose-700 font-semibold">Rec: ${d.cantidad_recibida || 0}</div>
+                  </div>
+                  ${
+                    !bloqueadoEdicion && dets.length > 1
+                      ? `<button type="button" data-del-det="${d.id_detalle}" title="Quitar partida"
+                          class="btn-eliminar-partida text-rose-400 hover:text-rose-700 hover:bg-rose-50 p-1 rounded-lg transition cursor-pointer">
+                          🗑️
+                        </button>`
+                      : ""
+                  }
                 </div>
               </div>`;
             })
@@ -1302,17 +1411,39 @@ export async function renderVistaCompras(container) {
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="font-mono font-extrabold text-sm text-slate-900 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">${sol.folio_solicitud}</span>
                   ${badgeEstadoSolicitud(sol.estado)}
+                  ${sol.estado !== "SOLICITADA" ? badgeEstadoPago(sol) : ""}
                   <span class="text-[11px] bg-pink-50 text-pink-800 border border-pink-200 px-2 py-0.5 rounded-md font-bold">${sol.area}</span>
                   ${sol.tipo_compra && sol.tipo_compra !== "NORMAL" ? `<span class="text-[11px] bg-rose-600 text-white px-2 py-0.5 rounded-md font-bold">${sol.tipo_compra}</span>` : ""}
                   <span class="text-xs text-slate-500">Por: <b class="text-slate-700">${sol.solicitado_por}</b> (${fechaFmt})</span>
                   ${sol.fecha_requerida ? `<span class="text-xs text-slate-500">• Req.: <b>${sol.fecha_requerida}</b></span>` : ""}
                 </div>
-                <div class="flex items-center gap-2.5">
+                <div class="flex flex-wrap items-center gap-2">
                   <span class="text-xs font-extrabold text-rose-800 bg-rose-50 border border-rose-200 px-3 py-1 rounded-lg tabular-nums" data-sol-total="${sol.id_solicitud}">Total: ${formatoMoneda(totalEst)}</span>
+                  ${
+                    puedeGestionarPedido &&
+                    sol.estado !== "SOLICITADA" &&
+                    sol.estado !== "CANCELADA" &&
+                    !estaPagada
+                      ? `<button type="button" data-sol-pagar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
+                          class="btn-marcar-pagada text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
+                          ✓ Marcar Pagada
+                        </button>`
+                      : ""
+                  }
                   <button type="button" data-sol-excel="${sol.id_solicitud}"
                     class="btn-excel-sol text-xs bg-slate-900 hover:bg-rose-700 text-white px-3 py-1.5 rounded-xl font-semibold transition cursor-pointer">
                     📊 Excel
                   </button>
+                  ${
+                    puedeGestionarPedido &&
+                    sol.estado !== "RECIBIDA" &&
+                    sol.estado !== "CANCELADA"
+                      ? `<button type="button" data-sol-cancelar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
+                          class="btn-cancelar-sol text-xs bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 px-2.5 py-1.5 rounded-xl font-semibold transition cursor-pointer">
+                          ✕ Cancelar
+                        </button>`
+                      : ""
+                  }
                 </div>
               </div>
 
@@ -1324,20 +1455,41 @@ export async function renderVistaCompras(container) {
                   : ""
               }
 
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-rose-50/40 p-3 rounded-xl border border-rose-100">
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 bg-rose-50/40 p-3 rounded-xl border border-rose-100">
                 <div>
                   <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Proveedor</label>
                   <input type="text" list="datalist-provs-compras" data-sol-prov="${sol.id_solicitud}" value="${provMostrar}"
-                    placeholder="Nombre del proveedor"
+                    placeholder="Auto (o escribe VARIOS)"
                     ${bloqueadoEdicion ? "disabled" : ""}
                     class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-3 py-2 text-xs font-semibold disabled:bg-slate-100 disabled:text-slate-500" />
                 </div>
                 <div>
                   <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Folio Factura / Nota</label>
                   <input type="text" data-sol-fact="${sol.id_solicitud}" value="${sol.folio_factura || ""}"
-                    placeholder="Opcional al pedir o recibir"
+                    placeholder="Lo llena Recepción o Compras"
                     ${bloqueadoEdicion ? "disabled" : ""}
-                    class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-3 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500" />
+                    class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-3 py-2 text-xs font-mono disabled:bg-slate-100 disabled:text-slate-500" />
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método de Pago</label>
+                  <select data-sol-metodo="${sol.id_solicitud}" ${bloqueadoEdicion ? "disabled" : ""}
+                    class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-2.5 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500">
+                    <option value="TRANSFERENCIA" ${metodoPago === "TRANSFERENCIA" ? "selected" : ""}>Transferencia (SPEI)</option>
+                    <option value="EFECTIVO" ${metodoPago === "EFECTIVO" ? "selected" : ""}>Efectivo / Caja</option>
+                    <option value="TARJETA" ${metodoPago === "TARJETA" ? "selected" : ""}>Tarjeta</option>
+                    <option value="CHEQUE" ${metodoPago === "CHEQUE" ? "selected" : ""}>Cheque</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Condición</label>
+                  <select data-sol-condicion="${sol.id_solicitud}" ${bloqueadoEdicion ? "disabled" : ""}
+                    class="w-full rounded-xl border border-slate-200 focus:border-rose-500 focus:outline-none bg-white px-2.5 py-2 text-xs disabled:bg-slate-100 disabled:text-slate-500">
+                    <option value="CONTADO" ${condicionPago === "CONTADO" ? "selected" : ""}>Contado</option>
+                    <option value="CREDITO_15" ${condicionPago === "CREDITO_15" ? "selected" : ""}>Crédito 15 días</option>
+                    <option value="CREDITO_30" ${condicionPago === "CREDITO_30" ? "selected" : ""}>Crédito 30 días</option>
+                    <option value="CREDITO_45" ${condicionPago === "CREDITO_45" ? "selected" : ""}>Crédito 45 días</option>
+                    <option value="CREDITO_60" ${condicionPago === "CREDITO_60" ? "selected" : ""}>Crédito 60 días</option>
+                  </select>
                 </div>
                 <div class="flex items-end">
                   ${
@@ -1346,11 +1498,10 @@ export async function renderVistaCompras(container) {
                     sol.estado !== "CANCELADA"
                       ? `<button type="button" data-sol-pedir="${sol.id_solicitud}"
                           class="btn-emitir-pedido w-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl shadow-xs cursor-pointer transition">
-                          🛒 Guardar y Marcar En Pedido
+                          🛒 Guardar En Pedido
                         </button>`
-                      : `<span class="text-xs text-slate-600 font-semibold py-2">
-                          ${provMostrar ? `🏭 Prov.: ${provMostrar}` : "Sin proveedor"}
-                          ${sol.folio_factura ? ` • Fact.: ${sol.folio_factura}` : ""}
+                      : `<span class="text-[11px] text-slate-600 font-semibold py-2 leading-tight">
+                          ${metodoPago} • ${condicionPago.replace("_", " ")}
                         </span>`
                   }
                 </div>
@@ -1361,7 +1512,7 @@ export async function renderVistaCompras(container) {
                   <div class="col-span-4">Producto / Proveedor</div>
                   <div class="col-span-2 text-center">Solicitado</div>
                   <div class="col-span-2 text-center">Cant. Pedida</div>
-                  <div class="col-span-2 text-right">Costo Unit. ($)</div>
+                  <div class="col-span-2 text-right">Costo Empaque</div>
                   <div class="col-span-2 text-right">Subtotal / Rec.</div>
                 </div>
                 ${partidasHtml}
@@ -1383,10 +1534,10 @@ export async function renderVistaCompras(container) {
             </div>
             <div>
               <h2 class="font-extrabold text-lg sm:text-xl text-slate-900 tracking-tight">
-                Compras e Historial de Órdenes — ${ranchoNombre}
+                Compras, Pagos e Historial — ${ranchoNombre}
               </h2>
               <p class="text-xs text-slate-500 mt-0.5">
-                Cotiza requisiciones recibidas, asigna proveedor, exporta órdenes en Excel y consulta el historial.
+                Cotiza en cajas o envases, asigna método de pago y plazo, y controla facturas pendientes por pagar.
               </p>
             </div>
           </div>
@@ -1404,7 +1555,7 @@ export async function renderVistaCompras(container) {
                   ? "bg-rose-600 text-white shadow-xs"
                   : "bg-rose-50/70 text-rose-800 hover:bg-rose-100/80"
               }">
-              ⏳ Pendientes por Cotizar (${pendientes.length})
+              ⏳ Pendientes (${pendientes.length})
             </button>
             <button type="button" data-tab-compras="EN_CAMINO"
               class="btn-tab-compras px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
@@ -1412,7 +1563,15 @@ export async function renderVistaCompras(container) {
                   ? "bg-pink-700 text-white shadow-xs"
                   : "bg-rose-50/70 text-rose-800 hover:bg-rose-100/80"
               }">
-              🚚 En Pedido / Parciales (${enCamino.length})
+              🚚 En Pedido (${enCamino.length})
+            </button>
+            <button type="button" data-tab-compras="POR_PAGAR"
+              class="btn-tab-compras px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                filtroTabCompras === "POR_PAGAR"
+                  ? "bg-amber-600 text-white shadow-xs"
+                  : "bg-amber-50 text-amber-800 hover:bg-amber-100"
+              }">
+              💳 Por Pagar (${porPagar.length})
             </button>
             <button type="button" data-tab-compras="HISTORIAL"
               class="btn-tab-compras px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
@@ -1420,13 +1579,13 @@ export async function renderVistaCompras(container) {
                   ? "bg-slate-900 text-white shadow-xs"
                   : "bg-rose-50/70 text-rose-800 hover:bg-rose-100/80"
               }">
-              📚 Historial Completo (${solicitudes.length} • ${historial.length} cerradas)
+              📚 Historial (${solicitudes.length} • ${historial.length} cerradas)
             </button>
           </div>
 
           <div class="w-full sm:w-72">
             <input id="buscador-historial-compras" type="text"
-              placeholder="🔍 Buscar folio, proveedor o producto..."
+              placeholder="🔍 Buscar folio, factura, proveedor..."
               class="w-full rounded-xl border border-rose-200 bg-rose-50/30 focus:bg-white px-3.5 py-2 text-xs focus:border-rose-500 focus:outline-none transition" />
           </div>
         </div>
@@ -1494,6 +1653,74 @@ export async function renderVistaCompras(container) {
     });
   });
 
+  // Marcar factura / orden como PAGADA
+  container.querySelectorAll(".btn-marcar-pagada").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!db || !puedeGestionarPedido) return;
+      const idSol = Number(btn.dataset.solPagar);
+      const folio = btn.dataset.folio || "";
+      if (!confirm(`¿Confirmas marcar como PAGADA la orden ${folio}?`)) return;
+
+      const { error } = await db
+        .from("solicitudes_compra")
+        .update({ estado_pago: "PAGADA" })
+        .eq("id_solicitud", idSol);
+
+      if (error) {
+        mostrarToast("Error actualizando pago: " + error.message, "error");
+        return;
+      }
+
+      mostrarToast(`✅ Orden ${folio} marcada como PAGADA.`, "success");
+      renderVistaCompras(container);
+    });
+  });
+
+  // Cancelar orden completa
+  container.querySelectorAll(".btn-cancelar-sol").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!db || !puedeGestionarPedido) return;
+      const idSol = Number(btn.dataset.solCancelar);
+      const folio = btn.dataset.folio || "";
+      if (!confirm(`¿Seguro que deseas cancelar la orden ${folio}?`)) return;
+
+      const { error } = await db
+        .from("solicitudes_compra")
+        .update({ estado: "CANCELADA" })
+        .eq("id_solicitud", idSol);
+
+      if (error) {
+        mostrarToast("Error cancelando orden: " + error.message, "error");
+        return;
+      }
+
+      mostrarToast(`Orden ${folio} marcada como CANCELADA.`, "info");
+      renderVistaCompras(container);
+    });
+  });
+
+  // Eliminar partida individual
+  container.querySelectorAll(".btn-eliminar-partida").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!db || !puedeGestionarPedido) return;
+      const detId = Number(btn.dataset.delDet);
+      if (!confirm("¿Quitar esta partida de la orden?")) return;
+
+      const { error } = await db
+        .from("solicitudes_compra_detalle")
+        .delete()
+        .eq("id_detalle", detId);
+
+      if (error) {
+        mostrarToast("Error quitando partida: " + error.message, "error");
+        return;
+      }
+
+      mostrarToast("Partida eliminada.", "info");
+      renderVistaCompras(container);
+    });
+  });
+
   container.querySelectorAll(".btn-emitir-pedido").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!puedeGestionarPedido) {
@@ -1516,19 +1743,54 @@ export async function renderVistaCompras(container) {
       const fact = (
         card.querySelector(`[data-sol-fact="${idSol}"]`)?.value || ""
       ).trim();
+      const metodoPago =
+        card.querySelector(`[data-sol-metodo="${idSol}"]`)?.value ||
+        "TRANSFERENCIA";
+      const condicionPago =
+        card.querySelector(`[data-sol-condicion="${idSol}"]`)?.value ||
+        "CONTADO";
 
-      if (!prov) {
+      // Si no se capturó proveedor en cabecera, resolver automáticamente desde las partidas
+      const provsPartidas = Array.from(
+        new Set(
+          (solObj?.solicitudes_compra_detalle || [])
+            .map((d) => String(d.proveedor_sugerido || "").trim())
+            .filter(Boolean),
+        ),
+      );
+      const provFinal =
+        prov ||
+        (provsPartidas.length === 1
+          ? provsPartidas[0]
+          : provsPartidas.length > 1
+            ? "VARIOS"
+            : "");
+
+      if (!provFinal) {
         mostrarToast("Captura el proveedor antes de pasar a pedido.", "warning");
         return;
       }
 
+      const fechaVenc = calcularFechaVencimiento(condicionPago);
+
+      // Convierte automáticamente de Cajas/Envases -> Unidad base antes de guardar
       const inputsDet = card.querySelectorAll(".inp-det-compra");
       const updatesById = new Map();
       inputsDet.forEach((inp) => {
         const detId = Number(inp.dataset.detId);
         const campo = inp.dataset.campo;
+        const factor =
+          Number(inp.dataset.factor || 1) > 0
+            ? Number(inp.dataset.factor)
+            : 1;
+        const val = Number(inp.value || 0);
+
         if (!updatesById.has(detId)) updatesById.set(detId, {});
-        updatesById.get(detId)[campo] = Number(inp.value || 0);
+        if (campo === "cantidad_pedida") {
+          updatesById.get(detId)[campo] = Number((val * factor).toFixed(3));
+        } else if (campo === "costo_unitario") {
+          updatesById.get(detId)[campo] = Number((val / factor).toFixed(4));
+        }
       });
 
       for (const [detId, vals] of updatesById.entries()) {
@@ -1551,6 +1813,15 @@ export async function renderVistaCompras(container) {
             "FARMACIA",
           );
           if (prodCat) {
+            const factorEnvase =
+              Number(prodCat.factor_conversion || 1) > 0
+                ? Number(prodCat.factor_conversion)
+                : 1;
+            const costoEnvaseActualizado =
+              vals.costo_unitario > 0
+                ? Number((vals.costo_unitario * factorEnvase).toFixed(2))
+                : prodCat.costo_unitario;
+
             await actualizarProductoCatalogo(prodCat.codigo_barras, {
               nombre: prodCat.nombre,
               principio_activo: prodCat.principio_activo || "",
@@ -1558,11 +1829,8 @@ export async function renderVistaCompras(container) {
               unidad_medida: prodCat.unidad_medida,
               stock_minimo: prodCat.stock_minimo,
               stock_maximo: prodCat.stock_maximo,
-              costo_unitario:
-                vals.costo_unitario > 0
-                  ? vals.costo_unitario
-                  : prodCat.costo_unitario,
-              proveedor_default: prov,
+              costo_unitario: costoEnvaseActualizado,
+              proveedor_default: prov || prodCat.proveedor_default || detOriginal.proveedor_sugerido || null,
             });
           }
         }
@@ -1572,8 +1840,11 @@ export async function renderVistaCompras(container) {
         .from("solicitudes_compra")
         .update({
           estado: "EN_PEDIDO",
-          proveedor: prov,
+          proveedor: provFinal,
           folio_factura: fact || null,
+          metodo_pago: metodoPago,
+          condicion_pago: condicionPago,
+          fecha_vencimiento_pago: fechaVenc,
           revisado_por:
             state.currentUser?.nombre ||
             state.currentUser?.id_usuario ||
@@ -1588,7 +1859,7 @@ export async function renderVistaCompras(container) {
       }
 
       mostrarToast(
-        "🛒 Pedido guardado como EN_PEDIDO y catálogo de Farmacia actualizado.",
+        `🛒 Pedido guardado como EN_PEDIDO (${provFinal}) con conversión automática y datos de pago.`,
         "success",
       );
       renderVistaCompras(container);
@@ -1597,7 +1868,7 @@ export async function renderVistaCompras(container) {
 }
 
 // ============================================================================
-// BLOQUE PARA ROL ENTRADAS: RECEPCIÓN DE PEDIDOS EN ALMACÉN
+// BLOQUE PARA ROL ENTRADAS: RECEPCIÓN EN CAJAS/ENVASES + REGISTRO DE FACTURA
 // ============================================================================
 export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
   if (!hostContainer) return;
@@ -1615,7 +1886,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
     <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-rose-200 space-y-4">
       <div>
         <h3 class="font-bold text-base text-slate-900">🚚 Pedidos Pendientes de Recepción en ${RANCH_NAMES[state.activeRanchId] || state.activeRanchId}</h3>
-        <p class="text-xs text-slate-500">Captura lote, caducidad, anaquel y cantidad que llega hoy para sumar al stock y registrar la entrada en Kardex.</p>
+        <p class="text-xs text-slate-500">Registra la factura/remisión del proveedor, lote, caducidad, anaquel y cantidad recibida en cajas o envases.</p>
       </div>
       <div id="lista-pedidos-recepcion" class="space-y-4"></div>
     </div>
@@ -1631,13 +1902,26 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
             d.cantidad_pedida || d.cantidad_solicitada || 0,
           );
           const yaRec = Number(d.cantidad_recibida || 0);
-          const pendiente = Math.max(0, Number((objetivo - yaRec).toFixed(3)));
+          const pendienteBase = Math.max(
+            0,
+            Number((objetivo - yaRec).toFixed(3)),
+          );
+          const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+          const pendienteEnvase =
+            factorTotal > 1
+              ? Math.ceil(pendienteBase / factorTotal)
+              : pendienteBase;
+
+          const equivInfo =
+            factorTotal > 1
+              ? ` • 1 ${unidadPedido} = ${factorTotal} ${d.unidad_medida}`
+              : "";
 
           return `
             <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center py-2.5 px-3 bg-rose-50/40 rounded-xl border border-rose-100 text-xs" data-recep-row="${d.id_detalle}">
               <div class="md:col-span-4">
                 <div class="font-bold text-slate-900">${d.nombre_producto}</div>
-                <div class="font-mono text-[10px] text-slate-500">${d.codigo_barras} • Pendiente: <b>${pendiente}</b> / ${objetivo} ${d.unidad_medida}</div>
+                <div class="font-mono text-[10px] text-slate-500">${d.codigo_barras} • Pendiente: <b>${pendienteBase}</b> / ${objetivo} ${d.unidad_medida}${equivInfo}</div>
               </div>
               <div class="md:col-span-2">
                 <label class="block text-[10px] font-semibold text-slate-500">Lote</label>
@@ -1656,12 +1940,12 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
               </div>
               <div class="md:col-span-2 flex items-end gap-1.5">
                 <div class="flex-1">
-                  <label class="block text-[10px] font-bold text-rose-800">Recibe</label>
-                  <input type="number" step="0.01" min="0" data-r-cant="${d.id_detalle}"
-                    value="${pendiente}"
+                  <label class="block text-[10px] font-bold text-rose-800">Recibe (${unidadPedido})</label>
+                  <input type="number" step="0.01" min="0" data-r-cant="${d.id_detalle}" data-r-factor="${factorTotal}"
+                    value="${pendienteEnvase}"
                     class="w-full rounded-lg border-2 border-rose-500 bg-white px-2 py-1 text-xs font-extrabold text-right" />
                 </div>
-                <button type="button" data-recibir-det="${d.id_detalle}" data-sol-id="${ped.id_solicitud}" data-folio="${ped.folio_solicitud}" data-area="${ped.area}" data-code="${d.codigo_barras}" data-nombre="${d.nombre_producto}" data-unidad="${d.unidad_medida}" data-costo="${d.costo_unitario || 0}" data-prov="${ped.proveedor || ped._proveedor_auto || ""}" data-objetivo="${objetivo}" data-yarec="${yaRec}"
+                <button type="button" data-recibir-det="${d.id_detalle}" data-sol-id="${ped.id_solicitud}" data-folio="${ped.folio_solicitud}" data-area="${ped.area}" data-code="${d.codigo_barras}" data-nombre="${d.nombre_producto}" data-unidad="${d.unidad_medida}" data-unidad-ped="${unidadPedido}" data-costo="${d.costo_unitario || 0}" data-prov="${ped.proveedor || ped._proveedor_auto || ""}" data-objetivo="${objetivo}" data-yarec="${yaRec}"
                   class="btn-recibir-partida bg-rose-600 hover:bg-rose-700 text-white font-bold px-2.5 py-1.5 rounded-lg cursor-pointer">
                   ✓
                 </button>
@@ -1678,7 +1962,13 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
               ${badgeEstadoSolicitud(ped.estado)}
               <span class="text-xs text-slate-600">Prov: <b>${ped.proveedor || ped._proveedor_auto || "N/A"}</b></span>
             </div>
-            <span class="text-xs text-slate-500">Área: <b>${ped.area}</b></span>
+            <div class="flex items-center gap-2">
+              <label class="text-[11px] font-bold text-slate-600">Factura / Remisión:</label>
+              <input type="text" data-ped-fact="${ped.id_solicitud}" value="${ped.folio_factura || ""}"
+                placeholder="Ej. F-1045"
+                class="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono" />
+              <span class="text-xs text-slate-500">Área: <b>${ped.area}</b></span>
+            </div>
           </div>
           <div class="space-y-2">${rowsHtml}</div>
         </div>`;
@@ -1697,7 +1987,8 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
       const codigo = btn.dataset.code;
       const nombreProd = btn.dataset.nombre;
       const unidadProd = btn.dataset.unidad || "Pieza";
-      const costoProd = Number(btn.dataset.costo || 0);
+      const unidadPed = btn.dataset.unidadPed || unidadProd;
+      const costoProdBase = Number(btn.dataset.costo || 0);
       const provPed = btn.dataset.prov || "";
       const yaRec = Number(btn.dataset.yarec || 0);
 
@@ -1709,15 +2000,24 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
       const anaquel = (
         listaBox.querySelector(`[data-r-anaq="${detId}"]`)?.value || ""
       ).trim();
-      const cantRec = Number(
-        listaBox.querySelector(`[data-r-cant="${detId}"]`)?.value || 0,
-      );
+
+      const inpCant = listaBox.querySelector(`[data-r-cant="${detId}"]`);
+      const factorRecep =
+        Number(inpCant?.dataset.rFactor || 1) > 0
+          ? Number(inpCant.dataset.rFactor)
+          : 1;
+      const cantEnvasesRec = Number(inpCant?.value || 0);
+      const cantRec = Number((cantEnvasesRec * factorRecep).toFixed(3));
+
+      const folioFacturaRecep = (
+        listaBox.querySelector(`[data-ped-fact="${solId}"]`)?.value || ""
+      ).trim();
 
       if (!lote) {
         mostrarToast("Captura el número de lote para recibir.", "warning");
         return;
       }
-      if (!cantRec || cantRec <= 0) {
+      if (!cantEnvasesRec || cantEnvasesRec <= 0) {
         mostrarToast("Ingresa una cantidad recibida mayor a 0.", "warning");
         return;
       }
@@ -1730,6 +2030,15 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
           state.activeRanchId,
           "TODAS",
         );
+
+        const factorEnvase =
+          Number(prodExistente?.factor_conversion || 1) > 0
+            ? Number(prodExistente.factor_conversion)
+            : 1;
+        const costoEnvaseSeguro =
+          costoProdBase > 0
+            ? Number((costoProdBase * factorEnvase).toFixed(2))
+            : prodExistente?.costo_unitario || 0;
 
         await registrarEntradaCompleta({
           codigo_barras: codigo,
@@ -1747,7 +2056,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
           unidad_medida: prodExistente?.unidad_medida || unidadProd,
           stock_minimo: prodExistente?.stock_minimo ?? 2,
           stock_maximo: prodExistente?.stock_maximo ?? 0,
-          costo_unitario: costoProd || prodExistente?.costo_unitario || 0,
+          costo_unitario: costoEnvaseSeguro,
           proveedor_default:
             areaPed === "FARMACIA"
               ? provPed || prodExistente?.proveedor_default || ""
@@ -1758,7 +2067,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
           fecha_caducidad: cad,
           ubicacion_anaquel: anaquel,
           cantidad: cantRec,
-          motivo_destino: `Recepción pedido ${folio}`,
+          motivo_destino: `Recepción pedido ${folio} (${cantEnvasesRec} ${unidadPed})${folioFacturaRecep ? ` - Fact. ${folioFacturaRecep}` : ""}`,
           id_usuario: state.currentUser.id_usuario,
         });
 
@@ -1778,15 +2087,20 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
           return Number(p.cantidad_recibida || 0) >= meta;
         });
 
+        const updateSolPayload = {
+          estado: todoCompleto ? "RECIBIDA" : "RECIBIDA_PARCIAL",
+        };
+        if (folioFacturaRecep) {
+          updateSolPayload.folio_factura = folioFacturaRecep;
+        }
+
         await db
           .from("solicitudes_compra")
-          .update({
-            estado: todoCompleto ? "RECIBIDA" : "RECIBIDA_PARCIAL",
-          })
+          .update(updateSolPayload)
           .eq("id_solicitud", solId);
 
         mostrarToast(
-          `✅ Recibido +${cantRec} ${unidadProd} de ${nombreProd} (${folio}).`,
+          `✅ Recibido +${cantEnvasesRec} ${unidadPed} (+${cantRec} ${unidadProd}) de ${nombreProd}.`,
           "success",
         );
         await appHooks.actualizarContadorAlertas();
