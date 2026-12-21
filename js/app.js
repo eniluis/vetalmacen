@@ -3,7 +3,7 @@ import { RANCH_NAMES, state } from "./config.js?v=14";
 import {
   renderVistaCompras,
   renderVistaRequisiciones,
-} from "./compras.js?v=3";
+} from "./compras.js?v=4";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
@@ -22,9 +22,8 @@ import { appHooks } from "./helpers.js?v=1";
 import {
   renderVistaEntradasLector,
   evaluarCodigoParaEntrada,
-  renderVistaFaltantesEntradas,
   renderVistaMisEntradas,
-} from "./entradas.js?v=1";
+} from "./entradas.js?v=2";
 import {
   renderVistaEscaner,
   procesarCodigoEscaneado,
@@ -428,19 +427,6 @@ async function actualizarContadorAlertas() {
         el.classList.add("hidden");
       }
     });
-
-    ["badge-faltantes-entradas-pc", "badge-faltantes-entradas-mob"].forEach(
-      (id) => {
-        const el = document.getElementById(id);
-        if (!el) return;
-        if (bajoStock.length > 0) {
-          el.textContent = bajoStock.length;
-          el.classList.remove("hidden");
-        } else {
-          el.classList.add("hidden");
-        }
-      },
-    );
   } catch (e) {
     console.warn("No se pudo actualizar contador de alertas:", e);
   }
@@ -456,12 +442,15 @@ async function cambiarVista(vista) {
     vista = "compras";
   }
 
+  if (vista === "entradas-faltantes") {
+    vista = "entradas-lector";
+  }
+
   state.activeView = vista;
   window.__conteoRapidoActivo = false;
 
   const titulosVista = {
     "entradas-lector": "Lector y Entradas",
-    "entradas-faltantes": "Faltantes por Surtir",
     "mis-entradas": "Mis Entradas",
     escaner: "Escáner y Vales",
     "historial-protocolos": "Protocolos Aplicados",
@@ -503,11 +492,10 @@ async function cambiarVista(vista) {
   const esAdmin = rolActual === "ADMIN";
 
   if (vista === "entradas-lector") renderVistaEntradasLector(container);
-  if (vista === "entradas-faltantes") renderVistaFaltantesEntradas(container);
   if (vista === "mis-entradas") renderVistaMisEntradas(container);
   if (vista === "escaner") renderVistaEscaner(container);
   if (vista === "historial-protocolos")
-    renderVistaProtocolosAplicados(container);                                    
+    renderVistaProtocolosAplicados(container);
   if (vista === "historial-vacunas") renderVistaVacunasAplicadas(container);
   if (vista === "existencias") renderVistaExistencias(container);
   if (vista === "catalogo") renderFormularioAltaOEntrada(container, "");

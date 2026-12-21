@@ -1830,7 +1830,8 @@ export async function renderVistaCompras(container) {
               stock_minimo: prodCat.stock_minimo,
               stock_maximo: prodCat.stock_maximo,
               costo_unitario: costoEnvaseActualizado,
-              proveedor_default: prov || prodCat.proveedor_default || detOriginal.proveedor_sugerido || null,
+              proveedor_default:
+                prov || prodCat.proveedor_default || detOriginal.proveedor_sugerido || null,
             });
           }
         }
@@ -1868,7 +1869,7 @@ export async function renderVistaCompras(container) {
 }
 
 // ============================================================================
-// BLOQUE PARA ROL ENTRADAS: RECEPCIÓN EN CAJAS/ENVASES + REGISTRO DE FACTURA
+// BLOQUE PARA ROL ENTRADAS: APARTADO DE ÓRDENES DE COMPRA PENDIENTES
 // ============================================================================
 export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
   if (!hostContainer) return;
@@ -1877,25 +1878,42 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
     "RECIBIDA_PARCIAL",
   ]);
 
+  const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
+
   if (!pedidos.length) {
-    hostContainer.innerHTML = "";
+    hostContainer.innerHTML = `
+      <div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center space-y-1">
+        <div class="text-sm font-bold text-slate-700">No hay órdenes de compra pendientes en ${ranchoNombre}</div>
+        <p class="text-xs text-slate-400">Cuando Compras marque un pedido como EN_PEDIDO, aparecerá aquí listo para recibir.</p>
+      </div>`;
     return;
   }
 
   hostContainer.innerHTML = `
     <div class="bg-white p-5 rounded-2xl shadow-sm border-2 border-rose-200 space-y-4">
-      <div>
-        <h3 class="font-bold text-base text-slate-900">🚚 Pedidos Pendientes de Recepción en ${RANCH_NAMES[state.activeRanchId] || state.activeRanchId}</h3>
-        <p class="text-xs text-slate-500">Registra la factura/remisión del proveedor, lote, caducidad, anaquel y cantidad recibida en cajas o envases.</p>
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100 pb-3">
+        <div>
+          <h3 class="font-extrabold text-base text-slate-900">🚚 Órdenes de Compra Pendientes — ${ranchoNombre}</h3>
+          <p class="text-xs text-slate-500">Selecciona la orden que acaba de llegar para capturar factura/remisión, lote, caducidad y cantidades.</p>
+        </div>
+        <span class="text-xs font-bold bg-rose-50 text-rose-700 border border-rose-200 px-3 py-1 rounded-full">
+          ${pedidos.length} pendiente${pedidos.length === 1 ? "" : "s"}
+        </span>
       </div>
-      <div id="lista-pedidos-recepcion" class="space-y-4"></div>
+      <div id="lista-pedidos-recepcion" class="space-y-3"></div>
     </div>
   `;
 
   const listaBox = document.getElementById("lista-pedidos-recepcion");
   listaBox.innerHTML = pedidos
-    .map((ped) => {
+    .map((ped, idx) => {
       const dets = ped.solicitudes_compra_detalle || [];
+      const pendientesCount = dets.filter((d) => {
+        const obj = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
+        const rec = Number(d.cantidad_recibida || 0);
+        return Math.max(0, obj - rec) > 0;
+      }).length;
+
       const rowsHtml = dets
         .map((d) => {
           const objetivo = Number(
@@ -1907,6 +1925,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
             Number((objetivo - yaRec).toFixed(3)),
           );
           const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+          const yaCompleta = pendienteBase <= 0;
           const pendienteEnvase =
             factorTotal > 1
               ? Math.ceil(pendienteBase / factorTotal)
@@ -1916,6 +1935,21 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
             factorTotal > 1
               ? ` • 1 ${unidadPedido} = ${factorTotal} ${d.unidad_medida}`
               : "";
+
+          if (yaCompleta) {
+            return `
+              <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center py-2 px-3 bg-emerald-50/70 rounded-xl border border-emerald-200 text-xs">
+                <div class="md:col-span-9">
+                  <div class="font-bold text-emerald-900">${d.nombre_producto}</div>
+                  <div class="font-mono text-[10px] text-emerald-700">${d.codigo_barras} • Recibido: <b>${yaRec}</b> / ${objetivo} ${d.unidad_medida}</div>
+                </div>
+                <div class="md:col-span-3 text-right">
+                  <span class="inline-flex items-center text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-600 text-white">
+                    ✓ Completa
+                  </span>
+                </div>
+              </div>`;
+          }
 
           return `
             <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center py-2.5 px-3 bg-rose-50/40 rounded-xl border border-rose-100 text-xs" data-recep-row="${d.id_detalle}">
@@ -1941,7 +1975,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
               <div class="md:col-span-2 flex items-end gap-1.5">
                 <div class="flex-1">
                   <label class="block text-[10px] font-bold text-rose-800">Recibe (${unidadPedido})</label>
-                  <input type="number" step="0.01" min="0" data-r-cant="${d.id_detalle}" data-r-factor="${factorTotal}"
+                  <input type="number" step="${factorTotal > 1 ? "1" : "0.01"}" min="0" data-r-cant="${d.id_detalle}" data-r-factor="${factorTotal}"
                     value="${pendienteEnvase}"
                     class="w-full rounded-lg border-2 border-rose-500 bg-white px-2 py-1 text-xs font-extrabold text-right" />
                 </div>
@@ -1955,23 +1989,34 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
         .join("");
 
       return `
-        <div class="border border-rose-100 rounded-2xl p-4 space-y-2.5">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
+        <details class="group border border-rose-200 rounded-2xl overflow-hidden bg-white shadow-2xs" ${idx === 0 ? "open" : ""}>
+          <summary class="list-none cursor-pointer px-4 py-3.5 bg-rose-50/50 hover:bg-rose-50 flex flex-wrap items-center justify-between gap-2 transition">
+            <div class="flex flex-wrap items-center gap-2">
               <span class="font-mono font-extrabold text-sm text-slate-900">${ped.folio_solicitud}</span>
               ${badgeEstadoSolicitud(ped.estado)}
-              <span class="text-xs text-slate-600">Prov: <b>${ped.proveedor || ped._proveedor_auto || "N/A"}</b></span>
+              <span class="text-xs text-slate-700">Prov: <b>${ped.proveedor || ped._proveedor_auto || "N/A"}</b></span>
+              <span class="text-[11px] bg-white border border-rose-200 text-rose-800 px-2 py-0.5 rounded-md font-semibold">${ped.area}</span>
             </div>
             <div class="flex items-center gap-2">
-              <label class="text-[11px] font-bold text-slate-600">Factura / Remisión:</label>
-              <input type="text" data-ped-fact="${ped.id_solicitud}" value="${ped.folio_factura || ""}"
-                placeholder="Ej. F-1045"
-                class="w-36 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono" />
-              <span class="text-xs text-slate-500">Área: <b>${ped.area}</b></span>
+              <span class="text-xs font-bold text-slate-600">${pendientesCount} partida${pendientesCount === 1 ? "" : "s"} por recibir</span>
+              <span class="text-xs font-extrabold text-rose-700 group-open:hidden">Seleccionar ▾</span>
+              <span class="text-xs font-extrabold text-slate-500 hidden group-open:inline">Ocultar ▴</span>
             </div>
+          </summary>
+
+          <div class="p-4 space-y-3 border-t border-rose-100">
+            <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
+              <span class="text-xs text-slate-600">Captura la factura o remisión antes de confirmar los productos recibidos:</span>
+              <div class="flex items-center gap-2">
+                <label class="text-[11px] font-bold text-slate-700">Factura / Remisión:</label>
+                <input type="text" data-ped-fact="${ped.id_solicitud}" value="${ped.folio_factura || ""}"
+                  placeholder="Ej. F-1045"
+                  class="w-40 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-mono" />
+              </div>
+            </div>
+            <div class="space-y-2">${rowsHtml}</div>
           </div>
-          <div class="space-y-2">${rowsHtml}</div>
-        </div>`;
+        </details>`;
     })
     .join("");
 
@@ -2009,9 +2054,12 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
       const cantEnvasesRec = Number(inpCant?.value || 0);
       const cantRec = Number((cantEnvasesRec * factorRecep).toFixed(3));
 
+      const refSuperior = (
+        document.getElementById("ent-referencia-doc")?.value || ""
+      ).trim();
       const folioFacturaRecep = (
         listaBox.querySelector(`[data-ped-fact="${solId}"]`)?.value || ""
-      ).trim();
+      ).trim() || refSuperior;
 
       if (!lote) {
         mostrarToast("Captura el número de lote para recibir.", "warning");

@@ -14,7 +14,7 @@ import {
   obtenerAlertasRancho,
 } from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
-import { renderPanelRecepcionPedidosEntradas } from "./compras.js?v=1";
+import { renderPanelRecepcionPedidosEntradas } from "./compras.js?v=2";
 import {
   appHooks,
   normalizarCodigoInternoEscaneado,
@@ -44,11 +44,12 @@ export async function renderVistaEntradasLector(
 
   container.innerHTML = `
     <div class="space-y-6">
+      <!-- BARRA SUPERIOR: RANCHO, ÁREA Y FACTURA / REMISIÓN -->
       <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
-            <h2 class="font-bold text-lg text-slate-900">📥 Recepción y Lector de Entradas</h2>
-            <p class="text-xs text-slate-500">Escanea productos: si el código es <b>nuevo en el almacén</b>, podrás darlo de alta e imprimir su etiqueta al instante.</p>
+            <h2 class="font-bold text-lg text-slate-900">📥 Recepción de Pedidos y Entradas</h2>
+            <p class="text-xs text-slate-500">Selecciona una <b>Orden de Compra pendiente</b> para recibirla, o usa el escáner manual si llega mercancía sin orden.</p>
           </div>
           <button type="button" id="btn-toggle-cam-entradas" class="text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-xl font-semibold cursor-pointer">
             📷 Activar Cámara
@@ -79,28 +80,33 @@ export async function renderVistaEntradasLector(
           </div>
 
           <div>
-            <label class="block text-[11px] font-bold text-emerald-950 uppercase mb-1">🧾 Factura / Remisión / Proveedor (Opcional)</label>
+            <label class="block text-[11px] font-bold text-emerald-950 uppercase mb-1">🧾 Factura / Remisión / Proveedor</label>
             <input id="ent-referencia-doc" type="text" value="${referenciaRecepcionActual}" placeholder="Ej. Fact. 4820 - Proveedor"
               class="w-full rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800" />
           </div>
         </div>
+      </div>
 
+      <!-- APARTADO PRINCIPAL: ÓRDENES DE COMPRA PENDIENTES -->
+      <div id="panel-pedidos-pendientes-recepcion"></div>
+
+      <!-- ESCÁNER / ENTRADA MANUAL (SECUNDARIO) -->
+      <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-3">
+        <div class="text-xs font-bold text-slate-600 uppercase tracking-wider">
+          Entrada Manual o por Código de Barras (sin orden previa)
+        </div>
         <div id="reader-entradas" class="hidden w-full max-w-md mx-auto overflow-hidden rounded-xl bg-slate-900"></div>
-
         <form id="form-lector-entradas" class="flex flex-col sm:flex-row gap-2">
           <input id="input-lector-entradas" type="text" value="${codigoInicial}"
-            placeholder="Escanea código de barras con pistola láser o escribe código/nombre..."
+            placeholder="Escanea código de barras o escribe código/nombre..."
             class="flex-1 rounded-xl border-2 border-emerald-500 bg-white px-3.5 py-2.5 text-sm font-mono font-semibold focus:outline-none" />
           <button type="submit" class="bg-slate-900 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl text-sm font-bold cursor-pointer">
             Consultar Código
           </button>
         </form>
         <div id="sugerencias-lector-entradas" class="space-y-1"></div>
+        <div id="panel-formulario-entrada-rol"></div>
       </div>
-
-      <div id="panel-formulario-entrada-rol"></div>
-
-<div id="panel-pedidos-pendientes-recepcion"></div>
 
       <div id="panel-ultimas-entradas-turno"></div>
     </div>
@@ -113,6 +119,9 @@ export async function renderVistaEntradasLector(
       appHooks.actualizarBadgesCabecera();
       await appHooks.actualizarContadorAlertas();
       cargarUltimasEntradasTurno();
+      await renderPanelRecepcionPedidosEntradas(
+        document.getElementById("panel-pedidos-pendientes-recepcion"),
+      );
     });
 
   document
@@ -122,6 +131,9 @@ export async function renderVistaEntradasLector(
       appHooks.actualizarBadgesCabecera();
       await appHooks.actualizarContadorAlertas();
       cargarUltimasEntradasTurno();
+      await renderPanelRecepcionPedidosEntradas(
+        document.getElementById("panel-pedidos-pendientes-recepcion"),
+      );
     });
 
   document
@@ -169,10 +181,7 @@ export async function renderVistaEntradasLector(
       cantidadSugerida,
     );
   } else {
-    document.getElementById("panel-formulario-entrada-rol").innerHTML = `
-      <div class="bg-white p-6 rounded-2xl border border-dashed border-slate-300 text-center text-sm text-slate-400">
-        Pistolea un código o selecciona un producto de <b>🚨 Faltantes por Surtir</b> para registrar la entrada.
-      </div>`;
+    document.getElementById("panel-formulario-entrada-rol").innerHTML = "";
   }
 
   setTimeout(() => {
