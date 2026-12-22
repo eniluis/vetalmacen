@@ -3,7 +3,7 @@ import { RANCH_NAMES, state } from "./config.js?v=14";
 import {
   renderVistaCompras,
   renderVistaRequisiciones,
-} from "./compras.js?v=4";
+} from "./compras.js?v=8";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
@@ -23,7 +23,7 @@ import {
   renderVistaEntradasLector,
   evaluarCodigoParaEntrada,
   renderVistaMisEntradas,
-} from "./entradas.js?v=2";
+} from "./entradas.js?v=3";
 import {
   renderVistaEscaner,
   procesarCodigoEscaneado,

@@ -14,7 +14,7 @@ import {
   obtenerAlertasRancho,
 } from "./inventory.js?v=15";
 import { mostrarToast } from "./ui.js?v=13";
-import { renderPanelRecepcionPedidosEntradas } from "./compras.js?v=2";
+import { renderPanelRecepcionPedidosEntradas } from "./compras.js?v=3";
 import {
   appHooks,
   normalizarCodigoInternoEscaneado,
@@ -285,11 +285,6 @@ function renderizarFormularioEntradaRol(
     selArea.value = producto.area;
   }
 
-  const ultimoLote =
-    producto && producto.lotes && producto.lotes.length
-      ? producto.lotes[producto.lotes.length - 1]
-      : null;
-
   const bannerEstado = esNuevoEnAlmacen
     ? `
       <div class="bg-amber-50 border-2 border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-2">
@@ -370,7 +365,7 @@ function renderizarFormularioEntradaRol(
         </div>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-6 gap-3 pt-2 border-t border-slate-100">
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
         <div>
           <label class="block text-xs font-semibold text-slate-500 mb-1">Número de Lote *</label>
           <input id="ent-rol-lote" type="text" required placeholder="Ej. L-2026A"
@@ -397,13 +392,6 @@ function renderizarFormularioEntradaRol(
           <label class="block text-xs font-semibold text-slate-500 mb-1">Stock Máximo</label>
           <input id="ent-rol-max" type="number" step="0.01" min="0"
             value="${producto ? producto.stock_maximo || 0 : 0}"
-            class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-500 mb-1">Anaquel / Refri</label>
-          <input id="ent-rol-anaquel" type="text"
-            value="${ultimoLote && ultimoLote.ubicacion_anaquel ? ultimoLote.ubicacion_anaquel : ""}"
-            placeholder="Ej. Refri 1"
             class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" />
         </div>
       </div>
@@ -463,9 +451,7 @@ function renderizarFormularioEntradaRol(
           numero_lote: document.getElementById("ent-rol-lote").value.trim(),
           fecha_caducidad:
             document.getElementById("ent-rol-caducidad").value || null,
-          ubicacion_anaquel: document
-            .getElementById("ent-rol-anaquel")
-            .value.trim(),
+          ubicacion_anaquel: "",
           cantidad: document.getElementById("ent-rol-cantidad").value,
           motivo_destino: construirMotivoEntrada(),
           id_usuario: state.currentUser.id_usuario,
