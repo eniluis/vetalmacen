@@ -69,6 +69,7 @@ export const AREAS_DESTINO_SALIDA = [
   "Limpieza / Saneamiento",
   "Traspaso entre Ranchos",
   "Merma / Caducado",
+  "Alimentación / Mascotas",
 ];
 
 export const UNIDADES_MEDIDA = [
@@ -105,4 +106,5 @@ export const AREA_NAMES = {
   ALMACEN: "📦 Almacén General",
   MANTENIMIENTO: "🛠️ Mantenimiento",
   LIMPIEZA: "🧼 Limpieza y Saneamiento",
+  ALIMENTACION: "Alimentación / Mascotas",
 };
