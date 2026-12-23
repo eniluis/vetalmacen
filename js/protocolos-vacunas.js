@@ -446,10 +446,8 @@ export async function renderVistaVacunasAplicadas(container) {
   `;
 
   try {
-    // 1. Subir el límite para que no se oculten jornadas de días anteriores
     const movs = await obtenerHistorialKardex(state.activeRanchId, 1500, area);
 
-    // 2. Aceptar tanto "Vacunación:" como vales registrados manualmente con "VACUNA" / "VACUNAS"
     const movsVacunas = (movs || []).filter((m) => {
       if (m.tipo_movimiento !== "SALIDA" && m.tipo_movimiento !== "MERMA") {
         return false;
@@ -489,7 +487,6 @@ export async function renderVistaVacunasAplicadas(container) {
         ) {
           kitTxt = seg.replace(/Vacunaci[oó]n:/i, "").trim();
         } else if (!kitTxt && seg.toUpperCase().includes("VACUNA")) {
-          // Respaldo para salidas manuales como "VACUNAS EN CRIANZA"
           kitTxt = seg;
         }
       }
@@ -975,8 +972,10 @@ async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
     return;
   }
 
-  let lotesAgregados = 0;
+  const planLotes = [];
+  const faltantes = [];
 
+  // 1. VALIDACIÓN PREVIA: revisar TODOS los insumos antes de agregar nada al vale
   for (const item of detalles) {
     const cantidadRequerida = Number(
       (parseFloat(item.cantidad_por_dosis) * dosis).toFixed(3),
@@ -988,51 +987,101 @@ async function agregarProtocoloAlVale(protocolo, numeroDosis = 1) {
       obtenerAreaProtocoloActiva(),
     );
 
+    const nombreRef = obtenerNombreProductoProtocolo(item.codigo_barras);
+
     if (!producto || !producto.lotes || producto.lotes.length === 0) {
-      mostrarToast(
-        `Sin stock disponible para ${item.codigo_barras} (${protocolo.nombre_protocolo}).`,
-        "error",
-      );
+      faltantes.push({
+        codigo: item.codigo_barras,
+        nombre: producto?.nombre || nombreRef,
+        requerido: cantidadRequerida,
+        disponible: 0,
+        unidad: producto?.unidad_medida || "",
+      });
       continue;
     }
 
     let restante = cantidadRequerida;
+    let disponibleRealTotal = 0;
 
     for (const lote of producto.lotes) {
-      if (restante <= 0) break;
-      const disponible = parseFloat(lote.existencia_actual || 0);
-      if (disponible <= 0) continue;
+      const yaEnVale = valeSalidaItems
+        .filter(
+          (it) =>
+            it.codigo_barras === producto.codigo_barras &&
+            Number(it.id_lote_interno) === Number(lote.id_lote_interno),
+        )
+        .reduce((acc, it) => acc + Number(it.cantidad || 0), 0);
 
-      const tomar = Math.min(disponible, restante);
-      const ok = agregarItemAlCarritoInterno(producto, lote, tomar, "PROTOCOLO");
-      if (ok) {
+      const disponibleLote = Number(
+        Math.max(0, parseFloat(lote.existencia_actual || 0) - yaEnVale).toFixed(3),
+      );
+      if (disponibleLote <= 0) continue;
+
+      disponibleRealTotal = Number(
+        (disponibleRealTotal + disponibleLote).toFixed(3),
+      );
+
+      if (restante > 0) {
+        const tomar = Math.min(disponibleLote, restante);
+        planLotes.push({ producto, lote, tomar });
         restante = Number((restante - tomar).toFixed(3));
-        lotesAgregados++;
-      } else {
-        break;
       }
     }
 
     if (restante > 0) {
-      mostrarToast(
-        `Stock incompleto de ${producto.nombre}: faltaron ${restante} ${producto.unidad_medida}.`,
-        "warning",
-      );
+      faltantes.push({
+        codigo: producto.codigo_barras,
+        nombre: producto.nombre,
+        requerido: cantidadRequerida,
+        disponible: disponibleRealTotal,
+        unidad: producto.unidad_medida || "",
+      });
     }
   }
 
-  if (lotesAgregados > 0) {
-    const claveCorta = (
-      protocolo.codigo_protocolo || protocolo.nombre_protocolo
-    ).replace(/^PROT-/i, "");
-    valeState.protocolosCargadosEnVale.push(`${claveCorta} x${dosis}`);
-    renderCarritoValeSalida();
+  // 2. BLOQUEO: si falta cualquier producto o está en 0, NO se agrega nada al vale
+  if (faltantes.length > 0) {
+    const detalleTexto = faltantes
+      .map(
+        (f) =>
+          `• ${f.nombre} (${f.codigo}): requiere ${f.requerido} ${f.unidad}, disponible ${f.disponible} ${f.unidad}`,
+      )
+      .join("\n");
 
     mostrarToast(
-      `💉 Protocolo "${protocolo.nombre_protocolo}" (x${dosis}) agregado → ${valeState.destinoProtocoloSeleccionado}.`,
-      "success",
+      `⛔ No se cargó "${protocolo.nombre_protocolo}": faltan ${faltantes.length} producto(s) en stock.`,
+      "error",
+    );
+
+    alert(
+      `⛔ Protocolo bloqueado: "${protocolo.nombre_protocolo}" (x${dosis})\n\n` +
+        `No hay stock suficiente para completar este protocolo en ${RANCH_NAMES[state.activeRanchId] || state.activeRanchId}:\n\n` +
+        `${detalleTexto}\n\n` +
+        `Da entrada a los faltantes antes de volver a intentarlo.`,
+    );
+    return;
+  }
+
+  // 3. TODO COMPLETO: agregar todos los lotes al vale
+  for (const paso of planLotes) {
+    agregarItemAlCarritoInterno(
+      paso.producto,
+      paso.lote,
+      paso.tomar,
+      "PROTOCOLO",
     );
   }
+
+  const claveCorta = (
+    protocolo.codigo_protocolo || protocolo.nombre_protocolo
+  ).replace(/^PROT-/i, "");
+  valeState.protocolosCargadosEnVale.push(`${claveCorta} x${dosis}`);
+  renderCarritoValeSalida();
+
+  mostrarToast(
+    `💉 Protocolo "${protocolo.nombre_protocolo}" (x${dosis}) agregado completo → ${valeState.destinoProtocoloSeleccionado}.`,
+    "success",
+  );
 }
 
 function generarCodigoProtocoloAuto() {
