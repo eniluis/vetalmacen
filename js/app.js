@@ -10,6 +10,7 @@ import {
   restaurarSesion,
   cerrarSesion,
   esRolSoloEntradas,
+  esRolSoloSalidas,
 } from "./auth.js?v=14";
 import { DualScanner } from "./scanner.js?v=14";
 import {
@@ -41,6 +42,7 @@ import {
   renderVistaSincronizacion,
   renderVistaGlobalAdmin,
 } from "./vistas-admin.js?v=1";
+import { renderVistaSalidasLinyu } from "./salidas-linyu.js?v=1";
 
 // Registrar funciones en window para los onclick de index.html
 registrarFuncionesGlobalesProtocolosYVacunas();
@@ -323,6 +325,7 @@ async function mostrarApp(sesion) {
 
   const rolActual = String(sesion.rol || "").trim().toUpperCase();
   const soloEntradas = esRolSoloEntradas(sesion.rol);
+  const soloSalidas = esRolSoloSalidas(sesion.rol);
   const esAdmin = rolActual === "ADMIN";
   const esCompras = rolActual === "COMPRAS";
 
@@ -362,6 +365,16 @@ async function mostrarApp(sesion) {
       .forEach((el) => el.classList.add("hidden"));
   }
 
+  // Solo Salidas (Linyu): ocultar todas las demás pestañas y botones
+  if (soloSalidas) {
+    document.querySelectorAll(".nav-btn").forEach((btn) => {
+      btn.classList.add("hidden");
+    });
+    document
+      .querySelectorAll(".entradas-only, .admin-only, .compras-admin-only")
+      .forEach((el) => el.classList.add("hidden"));
+  }
+
   const selectorAreaAdmin = document.getElementById("admin-area-switcher");
   if (selectorAreaAdmin) {
     selectorAreaAdmin.classList.toggle("hidden", !esAdmin);
@@ -393,14 +406,18 @@ async function mostrarApp(sesion) {
     btn.addEventListener("click", () => cambiarVista(btn.dataset.view));
   });
 
-  appHooks.scanner = new DualScanner((codigo, source) =>
-    procesarCodigoEscaneado(codigo, source),
-  );
-  appHooks.scanner.enableUsbScanner();
+  if (!soloSalidas) {
+    appHooks.scanner = new DualScanner((codigo, source) =>
+      procesarCodigoEscaneado(codigo, source),
+    );
+    appHooks.scanner.enableUsbScanner();
+    await actualizarContadorAlertas();
+  }
 
   refrescarIconos();
-  await actualizarContadorAlertas();
-  if (soloEntradas) {
+  if (soloSalidas) {
+    cambiarVista("salidas-linyu");
+  } else if (soloEntradas) {
     cambiarVista("entradas-lector");
   } else if (esCompras) {
     cambiarVista("compras");
@@ -434,7 +451,9 @@ async function actualizarContadorAlertas() {
 
 async function cambiarVista(vista) {
   const rolActual = String(state.currentUser?.rol || "").trim().toUpperCase();
-  if (
+  if (esRolSoloSalidas(rolActual)) {
+    vista = "salidas-linyu";
+  } else if (
     rolActual === "COMPRAS" &&
     vista !== "compras" &&
     vista !== "requisiciones"
@@ -450,6 +469,7 @@ async function cambiarVista(vista) {
   window.__conteoRapidoActivo = false;
 
   const titulosVista = {
+    "salidas-linyu": "Salidas de Almacén",
     "entradas-lector": "Lector y Entradas",
     "mis-entradas": "Mis Entradas",
     escaner: "Escáner y Vales",
@@ -491,6 +511,7 @@ async function cambiarVista(vista) {
   const container = document.getElementById("view-container");
   const esAdmin = rolActual === "ADMIN";
 
+  if (vista === "salidas-linyu") renderVistaSalidasLinyu(container);
   if (vista === "entradas-lector") renderVistaEntradasLector(container);
   if (vista === "mis-entradas") renderVistaMisEntradas(container);
   if (vista === "escaner") renderVistaEscaner(container);
