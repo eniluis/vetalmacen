@@ -1,5 +1,5 @@
 // js/app.js
-import { RANCH_NAMES, state } from "./config.js?v=14";
+import { RANCH_NAMES, state } from "./config.js?v=1a";
 import {
   renderVistaCompras,
   renderVistaRequisiciones,
@@ -41,7 +41,7 @@ import {
   renderVistaAlertas,
   renderVistaSincronizacion,
   renderVistaGlobalAdmin,
-} from "./vistas-admin.js?v=1";
+} from "./vistas-admin.js?v=7";
 import { renderVistaSalidasLinyu } from "./salidas-linyu.js?v=1";
 
 // Registrar funciones en window para los onclick de index.html
