@@ -4,7 +4,7 @@ import {
   OFFLINE_QUEUE_KEY,
   RANCH_NAMES,
   state,
-} from "./config.js?v=13";
+} from "./config.js?v=14";
 
 function aplicarFiltroArea(query, area = state.activeAreaFilter) {
   if (area && area !== "TODAS") {
@@ -445,6 +445,10 @@ export async function actualizarProductoCatalogo(codigoBarras, cambios) {
     payloadUpdate.stock_maximo = Number(cambios.stock_maximo || 0);
   }
 
+  if (cambios.proveedor_default !== undefined) {
+    payloadUpdate.proveedor_default = cambios.proveedor_default || null;
+  }
+
   const { error } = await supabase
     .from("productos_almacen")
     .update(payloadUpdate)
@@ -572,6 +576,7 @@ export async function obtenerAlertasRancho(
 
   const hoy = new Date();
   const bajoStock = [];
+  const pedidoSemanal = [];
   const caducidades = [];
 
   for (const prod of productos || []) {
@@ -589,11 +594,21 @@ export async function obtenerAlertasRancho(
       0,
     );
 
-    if (stockTotal <= min) {
-      const cantidadPedir =
-        max > 0 ? Math.max(0, Number((max - stockTotal).toFixed(3))) : 0;
+    const cantidadPedir =
+      max > 0 ? Math.max(0, Number((max - stockTotal).toFixed(3))) : 0;
 
+    if (stockTotal <= min) {
       bajoStock.push({
+        ...prod,
+        stock_minimo: min,
+        stock_maximo: max,
+        stock_total: stockTotal,
+        cantidad_pedir: cantidadPedir,
+      });
+    }
+
+    if (max > 0 && stockTotal < max) {
+      pedidoSemanal.push({
         ...prod,
         stock_minimo: min,
         stock_maximo: max,
@@ -624,7 +639,7 @@ export async function obtenerAlertasRancho(
 
   caducidades.sort((a, b) => a.dias_restantes - b.dias_restantes);
 
-  return { bajoStock, caducidades };
+  return { bajoStock, pedidoSemanal, caducidades };
 }
 
 export async function obtenerMovimientosPendientes(

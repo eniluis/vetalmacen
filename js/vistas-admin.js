@@ -18,7 +18,7 @@ import {
   marcarMovimientosExportados,
   obtenerResumenGlobalRanchos,
   obtenerSugerenciaMinMaxRancho,
-} from "./inventory.js?v=15";
+} from "./inventory.js?v=16";
 import { mostrarToast } from "./ui.js?v=13";
 import { crearSolicitudDesdeFaltantes } from "./compras.js?v=1";
 import {
@@ -128,7 +128,7 @@ function imprimirReporteExistencias({
           size: letter portrait;
           margin: 12mm;
         }
-- {
+        * {
           box-sizing: border-box;
           margin: 0;
           padding: 0;
@@ -1011,10 +1011,11 @@ export async function renderVistaKardex(container) {
 }
 
 // ============================================================================
-// ALERTAS DE BAJO STOCK (ORDEN ALFABÉTICO + BUSCADOR + CHECKLIST) Y CADUCIDADES
+// ALERTAS DE BAJO STOCK + PEDIDO SEMANAL (LUNES) CON CANTIDAD EDITABLE
 // ============================================================================
 let filtroAlertasRancho = null;
 let filtroAlertasArea = null;
+let modoTabAlertas = "URGENTE"; // "URGENTE" | "SEMANAL"
 
 export async function renderVistaAlertas(container) {
   const esAdmin =
@@ -1056,7 +1057,7 @@ export async function renderVistaAlertas(container) {
       <div class="bg-white p-4 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div>
           <h2 class="font-bold text-base text-slate-900">🎛️ Filtro de Alertas (Admin)</h2>
-          <p class="text-xs text-slate-500">Consulta alertas de cualquier rancho y área sin cambiar tu sesión activa.</p>
+          <p class="text-xs text-slate-500">Consulta alertas y pedido semanal de cualquier rancho y área sin cambiar tu sesión activa.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select id="filtro-alertas-rancho" class="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-800">
@@ -1069,27 +1070,35 @@ export async function renderVistaAlertas(container) {
       </div>`
     : "";
 
-  container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias y caducidades en ${ranchoNombre} (${areaNombre})...</p>`;
+  container.innerHTML = `<p class="text-slate-500 text-sm">Analizando existencias, pedido semanal y caducidades en ${ranchoNombre} (${areaNombre})...</p>`;
 
   try {
-    const { bajoStock: bajoStockRaw, caducidades } = await obtenerAlertasRancho(
-      ranchoSel,
-      areaSel,
-    );
+    const {
+      bajoStock: bajoStockRaw,
+      pedidoSemanal: pedidoSemanalRaw = [],
+      caducidades,
+    } = await obtenerAlertasRancho(ranchoSel, areaSel);
 
-    const bajoStock = [...bajoStockRaw].sort((a, b) =>
-      String(a.nombre || "")
-        .trim()
-        .localeCompare(String(b.nombre || "").trim(), "es", {
-          sensitivity: "base",
-        }),
-    );
+    const ordenarAZ = (lista) =>
+      [...lista].sort((a, b) =>
+        String(a.nombre || "")
+          .trim()
+          .localeCompare(String(b.nombre || "").trim(), "es", {
+            sensitivity: "base",
+          }),
+      );
+
+    const urgentesOrdenados = ordenarAZ(bajoStockRaw);
+    const semanalesOrdenados = ordenarAZ(pedidoSemanalRaw);
+    const esSemanal = modoTabAlertas === "SEMANAL";
+    const bajoStock = esSemanal ? semanalesOrdenados : urgentesOrdenados;
 
     const htmlBajoStock = bajoStock.length
       ? bajoStock
           .map((p) => {
             const maxNum = Number(p.stock_maximo || 0);
             const pedirNum = Number(p.cantidad_pedir || 0);
+            const esUrgente = Number(p.stock_total) <= Number(p.stock_minimo);
             const urlIndiv = generarUrlWhatsappReorden(
               p,
               p.stock_total,
@@ -1103,32 +1112,44 @@ export async function renderVistaAlertas(container) {
               .toLowerCase()
               .replace(/"/g, "");
 
+            const cardColor = esUrgente
+              ? "border-red-200 bg-red-50/60"
+              : "border-amber-200 bg-amber-50/50";
+            const stockColor = esUrgente ? "text-red-600" : "text-amber-800";
+
             return `
             <div data-card-bajo-stock="${p.codigo_barras}" data-search="${searchKey}"
-              class="card-bajo-stock p-3.5 border border-red-200 bg-red-50/60 rounded-xl flex items-start justify-between gap-3 transition">
+              class="card-bajo-stock p-3.5 border ${cardColor} rounded-xl flex items-start justify-between gap-3 transition">
               <div class="flex items-start gap-2.5 min-w-0">
                 <input type="checkbox" checked data-chk-code="${p.codigo_barras}"
                   class="chk-bajo-stock mt-1 w-4 h-4 accent-emerald-600 rounded cursor-pointer shrink-0" />
                 <div class="min-w-0">
                   <div class="font-bold text-slate-900 text-sm flex flex-wrap items-center gap-1.5">
                     ${esAdmin ? obtenerBadgeAreaHtml(p.area) : ""}
+                    ${!esUrgente ? '<span class="text-[10px] font-bold bg-amber-200 text-amber-900 px-1.5 py-0.5 rounded">RESURTIR</span>' : ""}
                     <span>${p.nombre}</span>
                   </div>
                   <div class="text-xs text-slate-500 font-mono mt-0.5">
                     ${p.codigo_barras} • Mín: ${p.stock_minimo}${maxNum > 0 ? ` • Máx: ${maxNum}` : ""} ${p.unidad_medida}${provTag}
                   </div>
-                  ${
-                    pedirNum > 0
-                      ? `<div class="mt-1 inline-block text-xs font-extrabold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                          📦 Pedir para llegar a Máx: ${pedirNum} ${p.unidad_medida}
-                        </div>`
-                      : ""
-                  }
+                  <div class="mt-1.5 inline-flex flex-wrap items-center gap-1.5 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg text-xs">
+                    <span class="font-bold text-emerald-900">📦 Pedir:</span>
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      data-pedir-code="${p.codigo_barras}"
+                      value="${pedirNum}"
+                      class="input-pedir-cant w-20 text-center font-extrabold text-emerald-900 bg-white border border-emerald-300 rounded-md px-1.5 py-0.5 outline-none focus:border-emerald-600 focus:ring-1 focus:ring-emerald-300"
+                    />
+                    <span class="font-semibold text-emerald-800">${p.unidad_medida}</span>
+                    ${pedirNum > 0 ? `<span class="text-[10px] text-slate-500">(Sug. Máx: ${pedirNum})</span>` : ""}
+                  </div>
                   <div id="sug-minmax-${p.codigo_barras}" class="mt-1.5"></div>
                 </div>
               </div>
               <div class="text-right space-y-1 shrink-0">
-                <span class="text-base font-extrabold text-red-600 block tabular-nums">${p.stock_total} ${p.unidad_medida}</span>
+                <span class="text-base font-extrabold ${stockColor} block tabular-nums">${p.stock_total} ${p.unidad_medida}</span>
                 <div class="flex items-center justify-end gap-2">
                   <a href="${urlIndiv}" target="_blank" rel="noopener"
                     class="text-[11px] bg-green-600 hover:bg-green-700 text-white font-semibold px-2 py-1 rounded-md">
@@ -1142,7 +1163,7 @@ export async function renderVistaAlertas(container) {
             </div>`;
           })
           .join("")
-      : `<p class="text-sm text-slate-400">Todo el catálogo activo de esta área en ${ranchoNombre} está por encima del stock mínimo.</p>`;
+      : `<p class="text-sm text-slate-400">No hay productos por pedir en esta vista para ${ranchoNombre}.</p>`;
 
     const htmlCaducidades = caducidades.length
       ? caducidades
@@ -1172,10 +1193,25 @@ export async function renderVistaAlertas(container) {
         ${bloqueFiltroAdmin}
 
         <div class="bg-white p-5 rounded-2xl shadow-sm border border-slate-200 space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+          <div class="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3">
+            <button type="button" id="tab-alertas-urgente"
+              class="px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${!esSemanal ? "bg-red-600 text-white shadow-xs" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
+              🚨 Bajo Stock Urgente (${urgentesOrdenados.length})
+            </button>
+            <button type="button" id="tab-alertas-semanal"
+              class="px-4 py-2 rounded-xl text-xs font-extrabold transition cursor-pointer ${esSemanal ? "bg-amber-500 text-slate-950 shadow-xs" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">
+              📦 Pedido Semanal — Lunes (${semanalesOrdenados.length})
+            </button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 class="font-bold text-lg text-slate-800">🚨 Productos con Bajo Stock — ${ranchoNombre}</h2>
-              <p class="text-xs text-slate-500">${areaNombre} • Ordenados alfabéticamente (A–Z). Selecciona los productos a incluir en Excel o Solicitud.</p>
+              <h2 class="font-bold text-lg text-slate-800">
+                ${esSemanal ? `📦 Pedido Semanal (Hasta Máximo) — ${ranchoNombre}` : `🚨 Productos con Bajo Stock — ${ranchoNombre}`}
+              </h2>
+              <p class="text-xs text-slate-500">
+                ${areaNombre} • ${esSemanal ? "Todos los productos debajo de su stock máximo para resurtir el lunes. Puedes ajustar la cantidad a pedir antes de exportar." : "Productos en o por debajo de su stock mínimo. Puedes ajustar la cantidad a pedir antes de exportar."}
+              </p>
             </div>
             <div class="flex flex-wrap gap-2">
               ${
@@ -1243,12 +1279,39 @@ export async function renderVistaAlertas(container) {
       </div>
     `;
 
+    document
+      .getElementById("tab-alertas-urgente")
+      ?.addEventListener("click", () => {
+        modoTabAlertas = "URGENTE";
+        renderVistaAlertas(container);
+      });
+
+    document
+      .getElementById("tab-alertas-semanal")
+      ?.addEventListener("click", () => {
+        modoTabAlertas = "SEMANAL";
+        renderVistaAlertas(container);
+      });
+
     const obtenerSeleccionadosBajoStock = () => {
       const codigosMarcados = new Set();
       container.querySelectorAll(".chk-bajo-stock:checked").forEach((chk) => {
         codigosMarcados.add(chk.dataset.chkCode);
       });
-      return bajoStock.filter((p) => codigosMarcados.has(p.codigo_barras));
+
+      return bajoStock
+        .filter((p) => codigosMarcados.has(p.codigo_barras))
+        .map((p) => {
+          const inp = container.querySelector(
+            `.input-pedir-cant[data-pedir-code="${p.codigo_barras}"]`,
+          );
+          const cantEditada = inp ? Number(inp.value) : Number(p.cantidad_pedir || 0);
+          return {
+            ...p,
+            cantidad_pedir:
+              isNaN(cantEditada) || cantEditada < 0 ? 0 : cantEditada,
+          };
+        });
     };
 
     const refrescarContadoresSeleccion = () => {
@@ -1282,6 +1345,29 @@ export async function renderVistaAlertas(container) {
 
     container.querySelectorAll(".chk-bajo-stock").forEach((chk) => {
       chk.addEventListener("change", refrescarContadoresSeleccion);
+    });
+
+    container.querySelectorAll(".input-pedir-cant").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const code = inp.dataset.pedirCode;
+        const prod = bajoStock.find((item) => item.codigo_barras === code);
+        if (!prod) return;
+
+        const card = inp.closest(".card-bajo-stock");
+        const linkWa = card?.querySelector('a[href*="wa.me"], a[href*="whatsapp"]');
+        if (!linkWa) return;
+
+        const val = Number(inp.value);
+        const prodEditado = {
+          ...prod,
+          cantidad_pedir: isNaN(val) || val < 0 ? 0 : val,
+        };
+        linkWa.href = generarUrlWhatsappReorden(
+          prodEditado,
+          prod.stock_total,
+          ranchoSel,
+        );
+      });
     });
 
     document
