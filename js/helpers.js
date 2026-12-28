@@ -12,6 +12,13 @@ export const appHooks = {
   procesarCodigoEscaneado: async () => {},
 };
 
+function obtenerCostoUnitarioReal(prod) {
+  if (!prod) return 0;
+  const costo = Number(prod.costo_unitario || 0);
+  const factor = Number(prod.factor_conversion || 1);
+  return factor > 0 ? costo / factor : costo;
+}
+
 export function normalizarCodigoProtocolo(raw) {
   return String(raw || "")
     .trim()
@@ -183,7 +190,11 @@ export function formatoMoneda(val) {
   });
 }
 
-export function generarUrlWhatsappReorden(producto, stockActual, ranchOverride = null) {
+export function generarUrlWhatsappReorden(
+  producto,
+  stockActual,
+  ranchOverride = null,
+) {
   const ranchId = ranchOverride || state.activeRanchId;
   const ranchoNombre = RANCH_NAMES[ranchId] || ranchId;
   const maxStock = Number(producto.stock_maximo || 0);
@@ -399,8 +410,8 @@ export function exportarExcelFaltantesCompras({
           ? Math.max(0, Number((max - actual).toFixed(3)))
           : Math.max(1, Number((min - actual).toFixed(3)));
 
-    const costo = Number(p.costo_unitario || 0);
-    const importe = Number((pedir * costo).toFixed(2));
+    const costoUnitReal = obtenerCostoUnitarioReal(p);
+    const importe = Number((pedir * costoUnitReal).toFixed(2));
 
     totalUnidadesPedir += pedir;
     totalImporteEstimado += importe;
@@ -416,7 +427,7 @@ export function exportarExcelFaltantesCompras({
       min,
       max > 0 ? max : "-",
       pedir,
-      costo > 0 ? costo : 0,
+      costoUnitReal > 0 ? costoUnitReal : 0,
       importe > 0 ? importe : 0,
     ];
   });
