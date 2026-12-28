@@ -147,6 +147,34 @@ function generarFolioSolicitud(ranchoId, prefijo = "SOL") {
   return `${prefijo}-${pref}-${stamp}-${rand}`;
 }
 
+async function generarFolioOrdenConsecutivo(db, baseInicial = 16629) {
+  if (!db) return `OC-${baseInicial}`;
+
+  const { data, error } = await db
+    .from("solicitudes_compra")
+    .select("folio_solicitud")
+    .ilike("folio_solicitud", "OC-%")
+    .order("id_solicitud", { ascending: false })
+    .limit(50);
+
+  if (error || !Array.isArray(data) || !data.length) {
+    return `OC-${baseInicial}`;
+  }
+
+  let maxNum = baseInicial - 1;
+  for (const row of data) {
+    const match = String(row.folio_solicitud || "").match(/OC-(\d+)/i);
+    if (match) {
+      const n = Number(match[1]);
+      if (Number.isFinite(n) && n > maxNum) {
+        maxNum = n;
+      }
+    }
+  }
+
+  return `OC-${maxNum + 1}`;
+}
+
 function calcularTotalesOrdenDetalle(detalles) {
   let subtotal = 0;
   let descuentoTotal = 0;
@@ -802,11 +830,15 @@ function abrirModalOrdenCompraEditor({
           (l, idx) => `
           <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
             <div class="col-span-12 sm:col-span-4 space-y-1">
-              <div class="flex gap-1">
+              <div class="flex gap-1 relative">
                 <input type="text" data-oc-idx="${idx}" data-oc-k="codigo_barras" value="${l.codigo_barras}" placeholder="Código"
                   class="inp-oc-line w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-mono" />
-                <input type="text" data-oc-idx="${idx}" data-oc-k="nombre_producto" value="${l.nombre_producto}" placeholder="Descripción del producto"
-                  class="inp-oc-line flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold" />
+                <div class="flex-1 relative">
+                  <input type="text" data-oc-idx="${idx}" data-oc-k="nombre_producto" data-oc-search="${idx}" value="${l.nombre_producto}"
+                    placeholder="Buscar descripción del producto..." autocomplete="off"
+                    class="inp-oc-line inp-oc-search w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold" />
+                  <div id="oc-sug-${idx}" class="hidden absolute left-0 right-0 top-full mt-1 z-50 bg-white border border-slate-300 rounded-xl shadow-xl max-h-52 overflow-y-auto"></div>
+                </div>
               </div>
               <input type="text" data-oc-idx="${idx}" data-oc-k="nota_linea" value="${l.nota_linea || ""}" placeholder="Nota opcional (ej. 10 FRASCOS DE 10DS)"
                 class="inp-oc-line w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] italic text-slate-600" />
@@ -885,6 +917,77 @@ function abrirModalOrdenCompraEditor({
       });
     });
 
+    // Buscador en vivo de productos por nombre o código en cada partida
+    box.querySelectorAll(".inp-oc-search").forEach((inpSearch) => {
+      let timerBusq = null;
+      inpSearch.addEventListener("input", () => {
+        const i = Number(inpSearch.dataset.ocSearch);
+        const sugBox = box.querySelector(`#oc-sug-${i}`);
+        if (!sugBox) return;
+
+        const q = inpSearch.value.trim();
+        clearTimeout(timerBusq);
+
+        if (q.length < 2) {
+          sugBox.classList.add("hidden");
+          sugBox.innerHTML = "";
+          return;
+        }
+
+        timerBusq = setTimeout(async () => {
+          const matches = await buscarProductosPorNombre(q, "TODAS");
+          if (!matches || !matches.length) {
+            sugBox.innerHTML = `<div class="px-3 py-2 text-[11px] text-slate-400">Sin coincidencias en catálogo</div>`;
+            sugBox.classList.remove("hidden");
+            return;
+          }
+
+          sugBox.innerHTML = matches
+            .slice(0, 12)
+            .map(
+              (m) => `
+                <button type="button" data-pick-code="${m.codigo_barras}"
+                  class="w-full text-left px-3 py-2 hover:bg-emerald-50 border-b border-slate-100 last:border-0 cursor-pointer">
+                  <div class="font-bold text-[11px] text-slate-800">${m.nombre}</div>
+                  <div class="text-[10px] text-slate-500 font-mono">${m.codigo_barras} • ${m.unidad_medida || "UNIDAD"} • ${formatoMoneda(Number(m.costo_unitario || 0))}</div>
+                </button>`,
+            )
+            .join("");
+          sugBox.classList.remove("hidden");
+
+          sugBox.querySelectorAll("[data-pick-code]").forEach((btnPick) => {
+            btnPick.addEventListener("click", async () => {
+              const prod = await buscarProductoPorCodigo(
+                btnPick.dataset.pickCode,
+                ranchoId,
+                "TODAS",
+              );
+              if (prod && lineas[i]) {
+                lineas[i].codigo_barras = prod.codigo_barras;
+                lineas[i].nombre_producto = prod.nombre;
+                lineas[i].unidad_medida = prod.unidad_medida || "Pieza";
+                lineas[i].unidadPedido =
+                  prod.unidad_compra || prod.unidad_medida || "UNIDAD";
+                lineas[i].factorTotal =
+                  Number(prod.factor_conversion || 1) > 0
+                    ? Number(prod.factor_conversion)
+                    : 1;
+                lineas[i].precioEnvase = Number(prod.costo_unitario || 0);
+                pintarLineas();
+              }
+            });
+          });
+        }, 220);
+      });
+
+      inpSearch.addEventListener("blur", () => {
+        const i = Number(inpSearch.dataset.ocSearch);
+        setTimeout(() => {
+          box.querySelector(`#oc-sug-${i}`)?.classList.add("hidden");
+        }, 180);
+      });
+    });
+
     box.querySelectorAll(".btn-oc-del").forEach((btn) => {
       btn.addEventListener("click", () => {
         lineas.splice(Number(btn.dataset.ocDel), 1);
@@ -960,7 +1063,7 @@ function abrirModalOrdenCompraEditor({
       let folioFinal = sol?.folio_solicitud;
 
       if (esNueva) {
-        folioFinal = generarFolioSolicitud(ranchoId, "OC");
+        folioFinal = await generarFolioOrdenConsecutivo(db, 16629);
         const { data: nuevaSol, error: errIns } = await db
           .from("solicitudes_compra")
           .insert({
