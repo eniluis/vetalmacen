@@ -5,7 +5,7 @@ import {
   buscarProductosPorNombre,
   obtenerAlertasRancho,
   registrarEntradaCompleta,
-} from "./inventory.js?v=15";
+} from "./inventory.js?v=17";
 import { mostrarToast } from "./ui.js?v=13";
 import {
   appHooks,
@@ -13,7 +13,7 @@ import {
   normalizarCodigoInternoEscaneado,
   formatoMoneda,
   descargarExcelEstilizado,
-} from "./helpers.js?v=1";
+} from "./helpers.js?v=2";
 
 let borradorSolicitudItems = [];
 let borradorCabecera = {
@@ -140,11 +140,912 @@ async function obtenerMapaCatalogoPorCodigos(db, codigos) {
   return mapa;
 }
 
-function generarFolioSolicitud(ranchoId) {
+function generarFolioSolicitud(ranchoId, prefijo = "SOL") {
   const pref = String(ranchoId || "RCH").slice(0, 3).toUpperCase();
   const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, "");
   const rand = String(Math.floor(100 + Math.random() * 900));
-  return `SOL-${pref}-${stamp}-${rand}`;
+  return `${prefijo}-${pref}-${stamp}-${rand}`;
+}
+
+function calcularTotalesOrdenDetalle(detalles) {
+  let subtotal = 0;
+  let descuentoTotal = 0;
+  let ivaTotal = 0;
+
+  for (const d of detalles) {
+    const cant = Number(d.cantEnvase ?? d.cantidad_pedida ?? d.cantidad_solicitada ?? 0);
+    const precio = Number(d.precioEnvase ?? d.costo_unitario ?? 0);
+    const descPct = Math.max(0, Math.min(100, Number(d.descuento_pct || 0)));
+    const ivaPct = Math.max(0, Number(d.iva_pct || 0));
+
+    const importeBruto = cant * precio;
+    const descMonto = importeBruto * (descPct / 100);
+    const baseIva = importeBruto - descMonto;
+    const ivaMonto = baseIva * (ivaPct / 100);
+
+    subtotal += importeBruto;
+    descuentoTotal += descMonto;
+    ivaTotal += ivaMonto;
+  }
+
+  const total = subtotal - descuentoTotal + ivaTotal;
+  return {
+    subtotal: Number(subtotal.toFixed(2)),
+    descuentoTotal: Number(descuentoTotal.toFixed(2)),
+    ivaTotal: Number(ivaTotal.toFixed(2)),
+    total: Number(total.toFixed(2)),
+  };
+}
+
+// ============================================================================
+// CONSOLIDACIÓN AUTOMÁTICA POR PROVEEDOR (EN ESTADO SOLICITADA)
+// ============================================================================
+async function autoSepararSolicitudesPorProveedor(db, ranchoId) {
+  if (!db) return 0;
+  const solicitudes = await obtenerSolicitudes(ranchoId, ["SOLICITADA"]);
+  if (!solicitudes.length) return 0;
+
+  const grupos = new Map(); // proveedor -> { solDestinoId, items[] }
+  const sinProveedor = [];
+
+  for (const sol of solicitudes) {
+    const dets = sol.solicitudes_compra_detalle || [];
+    for (const d of dets) {
+      const prov = String(d.proveedor_sugerido || sol.proveedor || "")
+        .trim()
+        .toUpperCase();
+      if (!prov || prov === "VARIOS") {
+        sinProveedor.push({ sol, det: d });
+      } else {
+        if (!grupos.has(prov)) {
+          grupos.set(prov, { solDestinoId: null, items: [] });
+        }
+        grupos.get(prov).items.push({ sol, det: d });
+      }
+    }
+  }
+
+  if (grupos.size === 0) return 0;
+
+  let cambios = 0;
+  const idsSolsUsadas = new Set();
+
+  for (const [provNombre, grupo] of grupos.entries()) {
+    const existente = solicitudes.find(
+      (s) =>
+        !idsSolsUsadas.has(s.id_solicitud) &&
+        String(s.proveedor || "").trim().toUpperCase() === provNombre,
+    );
+
+    if (existente) {
+      grupo.solDestinoId = existente.id_solicitud;
+      idsSolsUsadas.add(existente.id_solicitud);
+    } else {
+      const base = grupo.items[0].sol;
+      const nuevoFolio = generarFolioSolicitud(ranchoId, "SOL");
+      const { data: nuevaSol, error: errNueva } = await db
+        .from("solicitudes_compra")
+        .insert({
+          folio_solicitud: nuevoFolio,
+          id_rancho: ranchoId,
+          area: base.area || "FARMACIA",
+          proveedor: provNombre,
+          fecha_requerida: base.fecha_requerida || null,
+          tipo_compra: base.tipo_compra || "NORMAL",
+          observaciones: `Agrupada automáticamente por proveedor (${provNombre})`,
+          solicitado_por: base.solicitado_por || "Farmacia",
+          estado: "SOLICITADA",
+        })
+        .select("id_solicitud")
+        .single();
+
+      if (errNueva || !nuevaSol) continue;
+      grupo.solDestinoId = nuevaSol.id_solicitud;
+      idsSolsUsadas.add(nuevaSol.id_solicitud);
+      cambios++;
+    }
+
+    const idsMover = grupo.items
+      .filter((x) => x.sol.id_solicitud !== grupo.solDestinoId)
+      .map((x) => x.det.id_detalle);
+
+    if (idsMover.length > 0) {
+      await db
+        .from("solicitudes_compra_detalle")
+        .update({
+          id_solicitud: grupo.solDestinoId,
+          proveedor_sugerido: provNombre,
+        })
+        .in("id_detalle", idsMover);
+      cambios++;
+    }
+  }
+
+  // Eliminar cualquier solicitud SOLICITADA que se haya quedado vacía (0 partidas)
+  for (const sol of solicitudes) {
+    if (idsSolsUsadas.has(sol.id_solicitud)) continue;
+    const quedanSinProv = sinProveedor.some(
+      (x) => x.sol.id_solicitud === sol.id_solicitud,
+    );
+    if (!quedanSinProv) {
+      await db
+        .from("solicitudes_compra")
+        .delete()
+        .eq("id_solicitud", sol.id_solicitud);
+    }
+  }
+
+  return cambios;
+}
+
+// ============================================================================
+// GENERADOR DE PDF / IMPRESIÓN ELEGANTE — ORDEN DE COMPRA MATANUZKA
+// ============================================================================
+export function imprimirOrdenCompraPDF(sol) {
+  const ranchoNombre = RANCH_NAMES[sol.id_rancho] || sol.id_rancho || "MATANUZKA";
+  const provNombre =
+    sol.proveedor || sol._proveedor_auto || "PROVEEDOR POR DEFINIR";
+  const fechaEmision = sol.fecha_pedido || sol.creado_en
+    ? new Date(sol.fecha_pedido || sol.creado_en).toLocaleDateString("es-MX", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+      })
+    : new Date().toLocaleDateString("es-MX");
+  const fechaEntrega = sol.fecha_entrega || sol.fecha_requerida || fechaEmision;
+  const formaPago = sol.forma_pago_sat || "99 POR DEFINIR";
+  const metodoPago =
+    sol.metodo_pago_sat || "PUE PAGO EN UNA SOLA EXHIBICIÓN";
+  const moneda = sol.moneda || "MXN";
+  const tipoCambio = Number(sol.tipo_cambio || 1).toFixed(1);
+  const compro =
+    sol.revisado_por ||
+    state.currentUser?.nombre ||
+    sol.solicitado_por ||
+    "MONSERRATH RUVALCABA";
+
+  const detalles = [...(sol.solicitudes_compra_detalle || [])].sort((a, b) =>
+    String(a.nombre_producto || "").localeCompare(
+      String(b.nombre_producto || ""),
+      "es",
+      { sensitivity: "base" },
+    ),
+  );
+
+  let importeTotal = 0;
+  let descuentoTotal = 0;
+  let ivaTotal = 0;
+
+  const filasHtml = detalles
+    .map((d) => {
+      const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+      const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
+      const costUBase = Number(d.costo_unitario || 0);
+
+      const cantMostrar =
+        factorTotal > 1 ? Math.ceil(cantBase / factorTotal) : cantBase;
+      const precioUnitMostrar =
+        factorTotal > 1 ? costUBase * factorTotal : costUBase;
+
+      const descPct = Number(d.descuento_pct || 0);
+      const ivaPct = Number(d.iva_pct || 0);
+
+      const importeBruto = cantMostrar * precioUnitMostrar;
+      const descMonto = importeBruto * (descPct / 100);
+      const baseIva = importeBruto - descMonto;
+      const ivaMonto = baseIva * (ivaPct / 100);
+
+      importeTotal += importeBruto;
+      descuentoTotal += descMonto;
+      ivaTotal += ivaMonto;
+
+      const nota = [
+        d.nota_linea || "",
+        d.descripcion_secundaria ? `(${d.descripcion_secundaria})` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      return `
+        <tr>
+          <td class="mono center">${d.codigo_barras || "-"}</td>
+          <td class="num bold">${cantMostrar.toFixed(1)}</td>
+          <td class="center">${String(unidadPedido || "UNIDAD").toUpperCase()}</td>
+          <td>
+            <div class="prod-nom">${d.nombre_producto || ""}</div>
+            ${nota ? `<div class="prod-nota">${nota}</div>` : ""}
+          </td>
+          <td class="num">${descPct.toFixed(1)}</td>
+          <td class="num">${formatoMoneda(precioUnitMostrar)}</td>
+          <td class="num bold">${formatoMoneda(importeBruto)}</td>
+          <td class="num">${formatoMoneda(ivaMonto)}</td>
+          <td class="center">${moneda}</td>
+          <td class="center">${tipoCambio}</td>
+        </tr>`;
+    })
+    .join("");
+
+  const totalFinal = importeTotal - descuentoTotal + ivaTotal;
+
+  const win = window.open("", "_blank", "width=980,height=780");
+  if (!win) {
+    mostrarToast(
+      "Permite las ventanas emergentes para imprimir o guardar el PDF.",
+      "warning",
+    );
+    return;
+  }
+
+  win.document.write(`
+    <!doctype html>
+    <html lang="es">
+    <head>
+      <meta charset="UTF-8" />
+      <title>Orden de Compra ${sol.folio_solicitud} - ${ranchoNombre}</title>
+      <style>
+        @page { size: letter portrait; margin: 10mm; }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+          font-family: "Segoe UI", Arial, Helvetica, sans-serif;
+          color: #0f172a;
+          font-size: 10.5px;
+          background: #fff;
+        }
+        .header-band {
+          background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%);
+          color: #fff;
+          padding: 14px 20px;
+          border-radius: 10px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          margin-bottom: 12px;
+        }
+        .brand-wrap { display: flex; align-items: center; gap: 12px; }
+        .brand-logo {
+          height: 46px;
+          width: auto;
+          background: #fff;
+          border-radius: 6px;
+          padding: 3px;
+        }
+        .brand h1 { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
+        .brand p { font-size: 10px; color: #a7f3d0; margin-top: 2px; }
+        .folio-box { text-align: right; }
+        .folio-tag { font-size: 9px; text-transform: uppercase; color: #cbd5e1; letter-spacing: 0.8px; }
+        .folio-num { font-size: 15px; font-weight: 800; color: #fff; margin-top: 2px; }
+        .folio-date { font-size: 10px; color: #e2e8f0; margin-top: 2px; }
+
+        .info-grid {
+          display: grid;
+          grid-template-columns: 1.35fr 1fr;
+          gap: 10px;
+          margin-bottom: 12px;
+        }
+        .card {
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
+          padding: 10px 12px;
+          background: #f8fafc;
+        }
+        .card-title {
+          font-size: 9px;
+          font-weight: 800;
+          text-transform: uppercase;
+          color: #065f46;
+          border-bottom: 1px solid #cbd5e1;
+          padding-bottom: 4px;
+          margin-bottom: 6px;
+          letter-spacing: 0.5px;
+        }
+        .kv { display: flex; gap: 6px; margin-bottom: 3px; line-height: 1.3; }
+        .kv .k { font-weight: 700; color: #475569; min-width: 102px; }
+        .kv .v { color: #0f172a; }
+
+        .sec-title {
+          font-size: 11px;
+          font-weight: 800;
+          color: #0f172a;
+          margin: 10px 0 6px;
+          display: flex;
+          justify-content: space-between;
+          align-items: center;
+          border-top: 1.5px solid #0f172a;
+          padding-top: 6px;
+        }
+        .sec-title span.sub { font-size: 10px; font-weight: 600; color: #475569; }
+
+        table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+        th {
+          background: #0f172a;
+          color: #fff;
+          font-size: 8.5px;
+          text-transform: uppercase;
+          padding: 6px 5px;
+          border: 1px solid #0f172a;
+          text-align: center;
+        }
+        td {
+          padding: 5px;
+          border: 1px solid #cbd5e1;
+          vertical-align: top;
+          font-size: 9.5px;
+        }
+        tr:nth-child(even) td { background: #f8fafc; }
+        .mono { font-family: Consolas, "Courier New", monospace; font-size: 9px; }
+        .num { text-align: right; white-space: nowrap; }
+        .center { text-align: center; }
+        .bold { font-weight: 700; }
+        .prod-nom { font-weight: 700; color: #0f172a; }
+        .prod-nota { font-size: 8.5px; color: #475569; margin-top: 1px; font-style: italic; }
+
+        .bottom-grid {
+          display: grid;
+          grid-template-columns: 1.4fr 1fr;
+          gap: 12px;
+          align-items: start;
+          margin-top: 8px;
+        }
+        .obs-box {
+          border: 1px solid #cbd5e1;
+          border-radius: 8px;
+          padding: 9px 12px;
+          min-height: 78px;
+          font-size: 9.5px;
+          color: #334155;
+        }
+        .totals-box {
+          border: 1px solid #065f46;
+          border-radius: 8px;
+          overflow: hidden;
+        }
+        .tot-row {
+          display: flex;
+          justify-content: space-between;
+          padding: 5px 10px;
+          border-bottom: 1px solid #e2e8f0;
+          font-size: 10px;
+        }
+        .tot-row.final {
+          background: #064e3b;
+          color: #fff;
+          font-size: 12.5px;
+          font-weight: 800;
+          padding: 8px 10px;
+          border-bottom: 0;
+        }
+
+        .signatures {
+          display: grid;
+          grid-template-columns: 1fr 1fr 1fr;
+          gap: 24px;
+          margin-top: 38px;
+          text-align: center;
+        }
+        .sig-line {
+          border-top: 1px solid #334155;
+          padding-top: 5px;
+          font-size: 9px;
+          font-weight: 700;
+          color: #475569;
+        }
+        @media print {
+          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        }
+      </style>
+    </head>
+    <body>
+      <div class="header-band">
+        <div class="brand-wrap">
+          <img src="./img/logo-matanuzka.png" class="brand-logo" onerror="this.style.display='none'" alt="Matanuzka" />
+          <div class="brand">
+            <h1>MATANUZKA</h1>
+            <p>Orden de Compra Oficial • [${ranchoNombre}]</p>
+          </div>
+        </div>
+        <div class="folio-box">
+          <div class="folio-tag">Orden de Compra</div>
+          <div class="folio-num">${sol.folio_solicitud}</div>
+          <div class="folio-date">Emisión: ${fechaEmision}  |  Entrega: ${fechaEntrega}</div>
+        </div>
+      </div>
+
+      <div class="info-grid">
+        <div class="card">
+          <div class="card-title">Datos del Proveedor</div>
+          <div class="kv"><span class="k">Proveedor:</span><span class="v bold">${provNombre}</span></div>
+          <div class="kv"><span class="k">RFC:</span><span class="v">${sol.proveedor_rfc || ""}</span></div>
+          <div class="kv"><span class="k">Domicilio:</span><span class="v">${sol.proveedor_domicilio || ""}</span></div>
+          <div class="kv"><span class="k">Teléfono:</span><span class="v">${sol.proveedor_telefono || ""}</span></div>
+          <div class="kv"><span class="k">Email:</span><span class="v">${sol.proveedor_email || ""}</span></div>
+          <div class="kv"><span class="k">Contacto:</span><span class="v">${sol.proveedor_contacto || ""}</span></div>
+          <div class="kv"><span class="k">Forma Pago:</span><span class="v">${formaPago} METODO DE PAGO: ${metodoPago}</span></div>
+          <div class="kv"><span class="k">Condiciones de Pago:</span><span class="v">${String(sol.condicion_pago || "").replace("_", " ")}</span></div>
+          <div class="kv"><span class="k">Fecha Entrega:</span><span class="v bold">${fechaEntrega}</span></div>
+          <div class="kv"><span class="k">Observaciones Generales:</span><span class="v">${sol.observaciones || ""}</span></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">Datos de la Empresa</div>
+          <div class="kv"><span class="k">Empresa:</span><span class="v bold">MATANUZKA</span></div>
+          <div class="kv"><span class="k">RFC:</span><span class="v bold">MATANUZKA</span></div>
+          <div class="kv"><span class="k">Domicilio:</span><span class="v">ZAC 1 ZAC, ZAC, ZAC, México, C.P. 12345</span></div>
+          <div class="kv"><span class="k">Tel.:</span><span class="v">${sol.empresa_telefono || ""}</span></div>
+          <div class="kv"><span class="k">Compró:</span><span class="v bold">${compro}</span></div>
+          <div class="kv"><span class="k">Factura / Ref.:</span><span class="v">${sol.folio_factura || "Pendiente"}</span></div>
+        </div>
+      </div>
+
+      <div class="sec-title">
+        <span>Detalles Compra</span>
+        <span class="sub">Compró: <b>${compro}</b></span>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th style="width: 72px;">Cod. Prod.</th>
+            <th style="width: 50px;">Cant.</th>
+            <th style="width: 62px;">Unidad</th>
+            <th>Descripción Producto</th>
+            <th style="width: 44px;">Desc. %</th>
+            <th style="width: 72px;">Precio Unit.</th>
+            <th style="width: 78px;">Importe</th>
+            <th style="width: 64px;">IVA</th>
+            <th style="width: 40px;">Mon.</th>
+            <th style="width: 40px;">T.C.</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${filasHtml}
+        </tbody>
+      </table>
+
+      <div class="bottom-grid">
+        <div class="obs-box">
+          <div class="card-title">Observaciones Generales</div>
+          <div>${sol.observaciones || "Sin observaciones adicionales."}</div>
+        </div>
+
+        <div class="totals-box">
+          <div class="tot-row"><span>Importe Total:</span><span class="bold">${formatoMoneda(importeTotal)}</span></div>
+          <div class="tot-row"><span>Descuento:</span><span>${formatoMoneda(descuentoTotal)}</span></div>
+          <div class="tot-row"><span>IVA:</span><span>${formatoMoneda(ivaTotal)}</span></div>
+          <div class="tot-row final"><span>Total Compra (${moneda}):</span><span>${formatoMoneda(totalFinal)}</span></div>
+        </div>
+      </div>
+
+      <div class="signatures">
+        <div class="sig-line">Elaboró / Compras<br>${compro}</div>
+        <div class="sig-line">Autorizó<br>Gerencia / Administración</div>
+        <div class="sig-line">Recibió Conforme<br>Almacén ${ranchoNombre}</div>
+      </div>
+
+      <script>
+        window.onload = function() {
+          setTimeout(function() { window.print(); }, 220);
+        };
+      </script>
+    </body>
+    </html>
+  `);
+  win.document.close();
+}
+
+// ============================================================================
+// MODAL: CREAR O EDITAR ORDEN DE COMPRA COMPLETA (MANUAL O EXISTENTE)
+// ============================================================================
+function abrirModalOrdenCompraEditor({
+  sol = null,
+  proveedoresList = [],
+  onSaved = () => {},
+}) {
+  const existente = document.getElementById("modal-editor-orden-compra");
+  if (existente) existente.remove();
+
+  const esNueva = !sol;
+  const ranchoId = sol?.id_rancho || state.activeRanchId;
+  const area = sol?.area || (state.activeAreaFilter !== "TODAS" ? state.activeAreaFilter : "FARMACIA");
+
+  const lineas = esNueva
+    ? []
+    : (sol.solicitudes_compra_detalle || []).map((d) => {
+        const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+        const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
+        const costUBase = Number(d.costo_unitario || 0);
+        return {
+          id_detalle: d.id_detalle,
+          codigo_barras: d.codigo_barras || "",
+          nombre_producto: d.nombre_producto || "",
+          nota_linea: d.nota_linea || "",
+          unidad_medida: d.unidad_medida || "Pieza",
+          unidadPedido: unidadPedido || d.unidad_medida || "UNIDAD",
+          factorTotal: factorTotal > 0 ? factorTotal : 1,
+          cantEnvase: factorTotal > 1 ? Math.ceil(cantBase / factorTotal) : cantBase,
+          precioEnvase: factorTotal > 1 ? Number((costUBase * factorTotal).toFixed(2)) : Number(costUBase.toFixed(2)),
+          descuento_pct: Number(d.descuento_pct || 0),
+          iva_pct: Number(d.iva_pct || 0),
+          esNuevaLinea: false,
+        };
+      });
+
+  const datalistProvs = proveedoresList
+    .map((pv) => `<option value="${pv.replace(/"/g, "")}"></option>`)
+    .join("");
+
+  const overlay = document.createElement("div");
+  overlay.id = "modal-editor-orden-compra";
+  overlay.className =
+    "fixed inset-0 z-50 bg-slate-900/65 backdrop-blur-[1px] flex items-center justify-center p-3 sm:p-5";
+
+  overlay.innerHTML = `
+    <datalist id="datalist-provs-modal-oc">${datalistProvs}</datalist>
+    <div class="bg-slate-50 w-full max-w-5xl max-h-[92vh] rounded-3xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-gradient-to-r from-emerald-900 to-slate-900 text-white flex items-center justify-between gap-3">
+        <div>
+          <h3 class="font-extrabold text-base">
+            ${esNueva ? "➕ Nueva Orden de Compra Manual" : `✏️ Editar Orden de Compra — ${sol.folio_solicitud}`}
+          </h3>
+          <p class="text-xs text-emerald-200">
+            ${RANCH_NAMES[ranchoId] || ranchoId} • Ajusta proveedor, IVA (0% / 16%), descuentos, notas e imprime en PDF.
+          </p>
+        </div>
+        <button type="button" id="oc-btn-cerrar" class="text-slate-300 hover:text-white font-bold text-xl px-2 cursor-pointer">✕</button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4 flex-1">
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-white p-4 rounded-2xl border border-slate-200">
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Proveedor *</label>
+            <input id="oc-prov" type="text" list="datalist-provs-modal-oc" value="${sol?.proveedor || sol?._proveedor_auto || ""}"
+              placeholder="Razón social del proveedor"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-bold" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">RFC Proveedor</label>
+            <input id="oc-rfc" type="text" value="${sol?.proveedor_rfc || ""}" placeholder="RFC"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs font-mono" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Teléfono</label>
+            <input id="oc-tel" type="text" value="${sol?.proveedor_telefono || ""}" placeholder="Ej. 4499734572"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Email Proveedor</label>
+            <input id="oc-email" type="email" value="${sol?.proveedor_email || ""}" placeholder="correo@proveedor.com"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Contacto Proveedor</label>
+            <input id="oc-contacto" type="text" value="${sol?.proveedor_contacto || ""}" placeholder="Nombre del contacto"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Fecha Entrega</label>
+            <input id="oc-entrega" type="date" value="${sol?.fecha_entrega || sol?.fecha_requerida || new Date().toISOString().slice(0, 10)}"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Domicilio Proveedor</label>
+            <input id="oc-dom" type="text" value="${sol?.proveedor_domicilio || ""}" placeholder="Calle, Colonia, Ciudad, C.P."
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Forma Pago (SAT)</label>
+            <input id="oc-forma-sat" type="text" value="${sol?.forma_pago_sat || "99 POR DEFINIR"}"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Método Pago (SAT)</label>
+            <input id="oc-metodo-sat" type="text" value="${sol?.metodo_pago_sat || "PUE PAGO EN UNA SOLA EXHIBICIÓN"}"
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Condición de Pago</label>
+            <select id="oc-condicion" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="CONTADO" ${(sol?.condicion_pago || "CONTADO") === "CONTADO" ? "selected" : ""}>Contado</option>
+              <option value="CREDITO_15" ${sol?.condicion_pago === "CREDITO_15" ? "selected" : ""}>Crédito 15 días</option>
+              <option value="CREDITO_30" ${sol?.condicion_pago === "CREDITO_30" ? "selected" : ""}>Crédito 30 días</option>
+              <option value="CREDITO_45" ${sol?.condicion_pago === "CREDITO_45" ? "selected" : ""}>Crédito 45 días</option>
+              <option value="CREDITO_60" ${sol?.condicion_pago === "CREDITO_60" ? "selected" : ""}>Crédito 60 días</option>
+            </select>
+          </div>
+          <div class="md:col-span-3">
+            <label class="block text-[10px] font-bold text-slate-500 uppercase mb-1">Observaciones Generales</label>
+            <input id="oc-obs" type="text" value="${sol?.observaciones || ""}" placeholder="Notas generales de la orden..."
+              class="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+
+        <div class="bg-white p-4 rounded-2xl border border-slate-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="font-extrabold text-sm text-slate-800">Partidas (Detalles Compra)</h4>
+            <button type="button" id="oc-btn-add-linea"
+              class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer">
+              + Agregar Partida
+            </button>
+          </div>
+          <div id="oc-lineas-container" class="space-y-2"></div>
+        </div>
+      </div>
+
+      <div class="px-5 py-4 bg-white border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div id="oc-totales-resumen" class="text-xs text-slate-700 flex flex-wrap gap-4 tabular-nums"></div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" id="oc-btn-cancelar"
+            class="text-xs font-bold text-slate-600 hover:bg-slate-100 px-4 py-2.5 rounded-xl border border-slate-200 cursor-pointer">
+            Cancelar
+          </button>
+          <button type="button" id="oc-btn-guardar"
+            class="text-xs font-extrabold bg-slate-900 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl cursor-pointer">
+            💾 Guardar Orden
+          </button>
+          <button type="button" id="oc-btn-guardar-pdf"
+            class="text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl cursor-pointer">
+            📄 Guardar y Ver PDF
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(overlay);
+
+  const pintarLineas = () => {
+    const box = overlay.querySelector("#oc-lineas-container");
+    if (!lineas.length) {
+      box.innerHTML = `<div class="text-center text-xs text-slate-400 py-6 border border-dashed border-slate-200 rounded-xl">Agrega al menos una partida con el botón "+ Agregar Partida".</div>`;
+    } else {
+      box.innerHTML = lineas
+        .map(
+          (l, idx) => `
+          <div class="grid grid-cols-12 gap-2 items-center bg-slate-50 p-2.5 rounded-xl border border-slate-200 text-xs">
+            <div class="col-span-12 sm:col-span-4 space-y-1">
+              <div class="flex gap-1">
+                <input type="text" data-oc-idx="${idx}" data-oc-k="codigo_barras" value="${l.codigo_barras}" placeholder="Código"
+                  class="inp-oc-line w-28 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-mono" />
+                <input type="text" data-oc-idx="${idx}" data-oc-k="nombre_producto" value="${l.nombre_producto}" placeholder="Descripción del producto"
+                  class="inp-oc-line flex-1 rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-bold" />
+              </div>
+              <input type="text" data-oc-idx="${idx}" data-oc-k="nota_linea" value="${l.nota_linea || ""}" placeholder="Nota opcional (ej. 10 FRASCOS DE 10DS)"
+                class="inp-oc-line w-full rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] italic text-slate-600" />
+            </div>
+            <div class="col-span-3 sm:col-span-1">
+              <label class="block text-[9px] text-slate-500">Cant.</label>
+              <input type="number" step="0.01" min="0.01" data-oc-idx="${idx}" data-oc-k="cantEnvase" value="${l.cantEnvase}"
+                class="inp-oc-line w-full text-center font-bold rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px]" />
+            </div>
+            <div class="col-span-3 sm:col-span-2">
+              <label class="block text-[9px] text-slate-500">Unidad</label>
+              <input type="text" data-oc-idx="${idx}" data-oc-k="unidadPedido" value="${l.unidadPedido}"
+                class="inp-oc-line w-full text-center rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px]" />
+            </div>
+            <div class="col-span-3 sm:col-span-2">
+              <label class="block text-[9px] text-slate-500">Precio Unit.</label>
+              <input type="number" step="0.01" min="0" data-oc-idx="${idx}" data-oc-k="precioEnvase" value="${l.precioEnvase}"
+                class="inp-oc-line w-full text-right font-bold rounded-lg border border-slate-300 bg-white px-1.5 py-1 text-[11px]" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-[9px] text-slate-500">Desc.%</label>
+              <input type="number" step="0.1" min="0" max="100" data-oc-idx="${idx}" data-oc-k="descuento_pct" value="${l.descuento_pct}"
+                class="inp-oc-line w-full text-center rounded-lg border border-slate-300 bg-white px-1 py-1 text-[11px]" />
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <label class="block text-[9px] text-slate-500">IVA</label>
+              <select data-oc-idx="${idx}" data-oc-k="iva_pct"
+                class="inp-oc-line w-full rounded-lg border border-slate-300 bg-white px-1 py-1 text-[11px]">
+                <option value="0" ${Number(l.iva_pct) === 0 ? "selected" : ""}>0%</option>
+                <option value="16" ${Number(l.iva_pct) === 16 ? "selected" : ""}>16%</option>
+              </select>
+            </div>
+            <div class="col-span-1 sm:col-span-1 text-right pt-3">
+              <button type="button" data-oc-del="${idx}" class="btn-oc-del text-rose-500 hover:text-rose-700 font-bold text-sm cursor-pointer">🗑️</button>
+            </div>
+          </div>`,
+        )
+        .join("");
+    }
+
+    const actualizarTotalesUI = () => {
+      const tots = calcularTotalesOrdenDetalle(lineas);
+      overlay.querySelector("#oc-totales-resumen").innerHTML = `
+        <span>Importe: <b>${formatoMoneda(tots.subtotal)}</b></span>
+        <span>Desc.: <b>${formatoMoneda(tots.descuentoTotal)}</b></span>
+        <span>IVA: <b>${formatoMoneda(tots.ivaTotal)}</b></span>
+        <span class="text-sm text-emerald-800">Total: <b>${formatoMoneda(tots.total)} MXN</b></span>
+      `;
+    };
+
+    box.querySelectorAll(".inp-oc-line").forEach((el) => {
+      el.addEventListener("input", () => {
+        const i = Number(el.dataset.ocIdx);
+        const k = el.dataset.ocK;
+        if (!lineas[i]) return;
+        lineas[i][k] =
+          k === "cantEnvase" || k === "precioEnvase" || k === "descuento_pct" || k === "iva_pct"
+            ? Number(el.value || 0)
+            : el.value;
+        actualizarTotalesUI();
+      });
+      el.addEventListener("change", () => {
+        const i = Number(el.dataset.ocIdx);
+        const k = el.dataset.ocK;
+        if (k === "codigo_barras" && el.value.trim()) {
+          buscarProductoPorCodigo(el.value.trim(), ranchoId, "TODAS").then((p) => {
+            if (p && lineas[i]) {
+              lineas[i].nombre_producto = p.nombre;
+              lineas[i].precioEnvase = Number(p.costo_unitario || 0);
+              lineas[i].factorTotal = Number(p.factor_conversion || 1) || 1;
+              lineas[i].unidadPedido = p.unidad_compra || p.unidad_medida || "UNIDAD";
+              pintarLineas();
+            }
+          });
+        }
+      });
+    });
+
+    box.querySelectorAll(".btn-oc-del").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        lineas.splice(Number(btn.dataset.ocDel), 1);
+        pintarLineas();
+      });
+    });
+
+    actualizarTotalesUI();
+  };
+
+  pintarLineas();
+
+  overlay.querySelector("#oc-btn-add-linea").onclick = () => {
+    lineas.push({
+      id_detalle: null,
+      codigo_barras: `MAN-${Date.now().toString().slice(-4)}`,
+      nombre_producto: "",
+      nota_linea: "",
+      unidad_medida: "Pieza",
+      unidadPedido: "UNIDAD",
+      factorTotal: 1,
+      cantEnvase: 1,
+      precioEnvase: 0,
+      descuento_pct: 0,
+      iva_pct: 0,
+      esNuevaLinea: true,
+    });
+    pintarLineas();
+  };
+
+  const cerrar = () => overlay.remove();
+  overlay.querySelector("#oc-btn-cerrar").onclick = cerrar;
+  overlay.querySelector("#oc-btn-cancelar").onclick = cerrar;
+
+  const guardarOrden = async (abrirPdfDespues = false) => {
+    const db = getDb();
+    if (!db) return;
+
+    const proveedor = overlay.querySelector("#oc-prov").value.trim();
+    if (!proveedor) {
+      mostrarToast("Ingresa el nombre del proveedor.", "warning");
+      return;
+    }
+    const lineasValidas = lineas.filter((l) => l.nombre_producto.trim() && Number(l.cantEnvase) > 0);
+    if (!lineasValidas.length) {
+      mostrarToast("Agrega al menos una partida válida.", "warning");
+      return;
+    }
+
+    const tots = calcularTotalesOrdenDetalle(lineasValidas);
+    const condicionPago = overlay.querySelector("#oc-condicion").value;
+    const payloadSol = {
+      proveedor,
+      proveedor_rfc: overlay.querySelector("#oc-rfc").value.trim() || null,
+      proveedor_domicilio: overlay.querySelector("#oc-dom").value.trim() || null,
+      proveedor_telefono: overlay.querySelector("#oc-tel").value.trim() || null,
+      proveedor_email: overlay.querySelector("#oc-email").value.trim() || null,
+      proveedor_contacto: overlay.querySelector("#oc-contacto").value.trim() || null,
+      fecha_entrega: overlay.querySelector("#oc-entrega").value || null,
+      forma_pago_sat: overlay.querySelector("#oc-forma-sat").value.trim() || "99 POR DEFINIR",
+      metodo_pago_sat: overlay.querySelector("#oc-metodo-sat").value.trim() || "PUE PAGO EN UNA SOLA EXHIBICIÓN",
+      condicion_pago: condicionPago,
+      fecha_vencimiento_pago: calcularFechaVencimiento(condicionPago),
+      observaciones: overlay.querySelector("#oc-obs").value.trim() || null,
+      descuento_total: tots.descuentoTotal,
+      iva_total: tots.ivaTotal,
+      total_orden: tots.total,
+      revisado_por: state.currentUser?.nombre || state.currentUser?.id_usuario || "Compras",
+    };
+
+    try {
+      let idSolFinal = sol?.id_solicitud;
+      let folioFinal = sol?.folio_solicitud;
+
+      if (esNueva) {
+        folioFinal = generarFolioSolicitud(ranchoId, "OC");
+        const { data: nuevaSol, error: errIns } = await db
+          .from("solicitudes_compra")
+          .insert({
+            ...payloadSol,
+            folio_solicitud: folioFinal,
+            id_rancho: ranchoId,
+            area,
+            solicitado_por: state.currentUser?.nombre || state.currentUser?.id_usuario || "Compras",
+            estado: "EN_PEDIDO",
+            tipo_compra: "NORMAL",
+            fecha_pedido: new Date().toISOString(),
+          })
+          .select("id_solicitud, folio_solicitud")
+          .single();
+
+        if (errIns) throw errIns;
+        idSolFinal = nuevaSol.id_solicitud;
+      } else {
+        const { error: errUpd } = await db
+          .from("solicitudes_compra")
+          .update(payloadSol)
+          .eq("id_solicitud", idSolFinal);
+        if (errUpd) throw errUpd;
+      }
+
+      for (const l of lineasValidas) {
+        const factor = Number(l.factorTotal || 1) > 0 ? Number(l.factorTotal) : 1;
+        const detPayload = {
+          codigo_barras: l.codigo_barras || `MAN-${Date.now().toString().slice(-4)}`,
+          nombre_producto: l.nombre_producto.trim(),
+          unidad_medida: l.unidad_medida || l.unidadPedido || "Pieza",
+          cantidad_solicitada: Number((Number(l.cantEnvase) * factor).toFixed(3)),
+          cantidad_pedida: Number((Number(l.cantEnvase) * factor).toFixed(3)),
+          costo_unitario: Number((Number(l.precioEnvase) / factor).toFixed(4)),
+          descuento_pct: Number(l.descuento_pct || 0),
+          iva_pct: Number(l.iva_pct || 0),
+          nota_linea: l.nota_linea?.trim() || null,
+          proveedor_sugerido: proveedor,
+        };
+
+        if (l.id_detalle && !l.esNuevaLinea) {
+          await db
+            .from("solicitudes_compra_detalle")
+            .update(detPayload)
+            .eq("id_detalle", l.id_detalle);
+        } else {
+          await db.from("solicitudes_compra_detalle").insert({
+            ...detPayload,
+            id_solicitud: idSolFinal,
+            cantidad_recibida: 0,
+          });
+        }
+      }
+
+      mostrarToast(`✅ Orden ${folioFinal} guardada.`, "success");
+
+      if (abrirPdfDespues) {
+        const objParaPdf = {
+          ...(sol || {}),
+          ...payloadSol,
+          id_solicitud: idSolFinal,
+          folio_solicitud: folioFinal,
+          id_rancho: ranchoId,
+          area,
+          solicitudes_compra_detalle: lineasValidas.map((l) => ({
+            ...l,
+            cantidad_pedida: Number(l.cantEnvase) * Number(l.factorTotal || 1),
+            costo_unitario: Number(l.precioEnvase) / Number(l.factorTotal || 1),
+            _factor_conversion: Number(l.factorTotal || 1),
+            _piezas_por_caja: 1,
+            _unidad_compra: l.unidadPedido,
+          })),
+        };
+        imprimirOrdenCompraPDF(objParaPdf);
+      }
+
+      cerrar();
+      onSaved();
+    } catch (err) {
+      mostrarToast("Error guardando orden: " + err.message, "error");
+    }
+  };
+
+  overlay.querySelector("#oc-btn-guardar").onclick = () => guardarOrden(false);
+  overlay.querySelector("#oc-btn-guardar-pdf").onclick = () => guardarOrden(true);
 }
 
 export async function crearSolicitudDesdeFaltantes(
@@ -451,123 +1352,6 @@ function exportarExcelSolicitud(sol) {
 }
 
 // ============================================================================
-// MODAL DE VISTA PREVIA POR PROVEEDOR (ANTES DE GENERAR / ENVIAR ÓRDENES)
-// ============================================================================
-function abrirModalVistaPreviaProveedores({
-  solObj,
-  grupos,
-  sinProveedor,
-  metodoPago,
-  condicionPago,
-  folioFactura,
-  onConfirm,
-}) {
-  const existente = document.getElementById("modal-preview-proveedores");
-  if (existente) existente.remove();
-
-  const gruposHtml = Array.from(grupos.entries())
-    .map(([prov, items]) => {
-      const totalProv = items.reduce(
-        (acc, it) => acc + Number(it.cantEnvase) * Number(it.costoEnvase),
-        0,
-      );
-      const filas = items
-        .map(
-          (it) => `
-          <div class="flex items-center justify-between gap-2 py-1.5 border-b border-slate-100 last:border-0 text-xs">
-            <div class="min-w-0">
-              <div class="font-semibold text-slate-800 truncate">${it.nombre_producto}</div>
-              <div class="font-mono text-[10px] text-slate-400">${it.codigo_barras}</div>
-            </div>
-            <div class="shrink-0 text-right tabular-nums">
-              <div class="font-bold text-slate-800">${it.cantEnvase} ${it.unidadPedido}</div>
-              <div class="text-[10px] text-slate-500">${formatoMoneda(it.costoEnvase)} c/u → <b>${formatoMoneda(it.cantEnvase * it.costoEnvase)}</b></div>
-            </div>
-          </div>`,
-        )
-        .join("");
-
-      return `
-        <div class="border border-rose-200 rounded-2xl overflow-hidden bg-white shadow-2xs">
-          <div class="px-4 py-2.5 bg-rose-50 border-b border-rose-100 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span class="font-extrabold text-sm text-rose-950">🏭 ${prov}</span>
-              <span class="text-xs text-rose-700 ml-2">${items.length} partida${items.length === 1 ? "" : "s"}</span>
-            </div>
-            <span class="font-extrabold text-sm text-rose-700 tabular-nums">${formatoMoneda(totalProv)}</span>
-          </div>
-          <div class="px-4 py-2 max-h-56 overflow-y-auto">${filas}</div>
-        </div>`;
-    })
-    .join("");
-
-  const alertaSinProvHtml = sinProveedor.length
-    ? `<div class="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 text-xs text-amber-900 space-y-1">
-        <div class="font-extrabold">⚠️ ${sinProveedor.length} partida(s) sin proveedor asignado</div>
-        <p class="text-[11px] text-amber-800">Estos productos <b>no se enviarán</b> todavía y se quedarán en la requisición original como <b>SOLICITADA</b>:</p>
-        <div class="font-mono text-[10px] text-amber-900 pt-1">
-          ${sinProveedor.map((x) => x.nombre_producto).join(" • ")}
-        </div>
-      </div>`
-    : "";
-
-  const overlay = document.createElement("div");
-  overlay.id = "modal-preview-proveedores";
-  overlay.className =
-    "fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4";
-  overlay.innerHTML = `
-    <div class="bg-slate-50 w-full max-w-3xl max-h-[90vh] rounded-3xl shadow-xl border border-rose-200 flex flex-col overflow-hidden">
-      <div class="px-5 py-4 bg-white border-b border-rose-100 flex items-center justify-between gap-2">
-        <div>
-          <h3 class="font-extrabold text-base text-slate-900">👁️ Vista Previa por Proveedor — ${solObj.folio_solicitud}</h3>
-          <p class="text-xs text-slate-500">Se crearán <b>${grupos.size}</b> orden(es) independiente(s) en <b>EN_PEDIDO</b> • ${metodoPago} • ${condicionPago.replace("_", " ")}${folioFactura ? ` • Fact.: ${folioFactura}` : ""}</p>
-        </div>
-        <button type="button" id="btn-cerrar-preview-prov" class="text-slate-400 hover:text-slate-700 font-bold text-lg px-2 cursor-pointer">✕</button>
-      </div>
-
-      <div class="p-5 overflow-y-auto space-y-3 flex-1">
-        ${alertaSinProvHtml}
-        ${gruposHtml}
-      </div>
-
-      <div class="px-5 py-3.5 bg-white border-t border-rose-100 flex flex-wrap items-center justify-end gap-2.5">
-        <button type="button" id="btn-cancelar-preview-prov"
-          class="text-xs font-bold text-slate-600 hover:bg-slate-100 px-4 py-2.5 rounded-xl border border-slate-200 cursor-pointer transition">
-          Volver a Editar
-        </button>
-        <button type="button" id="btn-confirmar-preview-prov"
-          class="text-xs font-extrabold bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl shadow-xs cursor-pointer transition">
-          ✅ Confirmar y Generar ${grupos.size} Orden(es)
-        </button>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-
-  const cerrar = () => overlay.remove();
-  overlay.querySelector("#btn-cerrar-preview-prov").onclick = cerrar;
-  overlay.querySelector("#btn-cancelar-preview-prov").onclick = cerrar;
-  overlay.addEventListener("click", (e) => {
-    if (e.target === overlay) cerrar();
-  });
-
-  const btnConf = overlay.querySelector("#btn-confirmar-preview-prov");
-  btnConf.onclick = async () => {
-    btnConf.disabled = true;
-    btnConf.textContent = "⏳ Generando órdenes...";
-    try {
-      await onConfirm();
-      cerrar();
-    } catch (err) {
-      mostrarToast("Error generando órdenes: " + err.message, "error");
-      btnConf.disabled = false;
-      btnConf.textContent = `✅ Confirmar y Generar ${grupos.size} Orden(es)`;
-    }
-  };
-}
-
-// ============================================================================
 // VISTA 1: REQUISICIONES DE COMPRA (OPCIÓN 1: ROSE & BLUSH)
 // ============================================================================
 export async function renderVistaRequisiciones(container) {
@@ -720,6 +1504,10 @@ export async function renderVistaRequisiciones(container) {
                 </div>
                 <div class="flex items-center gap-2">
                   ${badgeEstadoSolicitud(sol.estado)}
+                  <button type="button" data-req-pdf="${sol.id_solicitud}"
+                    class="btn-pdf-req text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer">
+                    📄 PDF
+                  </button>
                   <button type="button" data-req-excel="${sol.id_solicitud}"
                     class="btn-excel-req text-[11px] bg-slate-900 hover:bg-rose-700 text-white px-2.5 py-1 rounded-lg font-semibold transition cursor-pointer">
                     📊 Excel
@@ -1373,10 +2161,21 @@ export async function renderVistaRequisiciones(container) {
       if (sol) exportarExcelSolicitud(sol);
     });
   });
+
+  container.querySelectorAll(".btn-pdf-req").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const sol = solicitudes.find(
+        (s) => Number(s.id_solicitud) === Number(btn.dataset.reqPdf),
+      );
+      if (sol) imprimirOrdenCompraPDF(sol);
+    });
+  });
 }
 
 // ============================================================================
-// VISTA 2: COMPRAS E HISTORIAL (CAPTURA EN CAJAS/ENVASES + CONTROL DE PAGOS)
+// VISTA 2: COMPRAS E HISTORIAL (AUTO-CONSOLIDACIÓN + FILTROS + PDF UNIFICADO)
 // ============================================================================
 export async function renderVistaCompras(container) {
   const db = getDb();
@@ -1385,6 +2184,18 @@ export async function renderVistaCompras(container) {
   const ranchoNombre = RANCH_NAMES[state.activeRanchId] || state.activeRanchId;
 
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando bandeja de Compras e Historial de ${ranchoNombre}...</p>`;
+
+  // Consolida automáticamente por proveedor todas las solicitudes SOLICITADA
+  const cambiosAuto = await autoSepararSolicitudesPorProveedor(
+    db,
+    state.activeRanchId,
+  );
+  if (cambiosAuto > 0) {
+    mostrarToast(
+      `Órdenes agrupadas automáticamente por proveedor.`,
+      "info",
+    );
+  }
 
   const [solicitudes, proveedoresList] = await Promise.all([
     obtenerSolicitudes(state.activeRanchId),
@@ -1442,8 +2253,19 @@ export async function renderVistaCompras(container) {
             0,
           );
 
-          const fechaFmt = sol.creado_en
-            ? new Date(sol.creado_en).toLocaleDateString("es-MX", {
+          const dCreada = sol.creado_en ? new Date(sol.creado_en) : null;
+          const mesIso = dCreada ? dCreada.toISOString().slice(0, 7) : "";
+          const fechaIso = dCreada ? dCreada.toISOString().slice(0, 10) : "";
+          const horaStr = dCreada
+            ? dCreada.toLocaleTimeString("es-MX", {
+                hour: "2-digit",
+                minute: "2-digit",
+                hour12: false,
+              })
+            : "";
+
+          const fechaFmt = dCreada
+            ? dCreada.toLocaleDateString("es-MX", {
                 day: "2-digit",
                 month: "short",
                 year: "numeric",
@@ -1540,7 +2362,13 @@ export async function renderVistaCompras(container) {
             .join("");
 
           return `
-            <div class="card-compra-item bg-white rounded-2xl border border-rose-100 p-4 sm:p-5 shadow-xs space-y-3.5" data-sol-card="${sol.id_solicitud}" data-search="${searchStr}">
+            <div class="card-compra-item bg-white rounded-2xl border border-rose-100 p-4 sm:p-5 shadow-xs space-y-3.5"
+              data-sol-card="${sol.id_solicitud}"
+              data-search="${searchStr}"
+              data-mes="${mesIso}"
+              data-fecha="${fechaIso}"
+              data-hora="${horaStr}"
+              data-folio="${String(sol.folio_solicitud || "").toLowerCase()}">
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-rose-100/80 pb-3">
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="font-mono font-extrabold text-sm text-slate-900 bg-rose-50 border border-rose-200 px-2.5 py-1 rounded-lg">${sol.folio_solicitud}</span>
@@ -1548,27 +2376,37 @@ export async function renderVistaCompras(container) {
                   ${sol.estado !== "SOLICITADA" ? badgeEstadoPago(sol) : ""}
                   <span class="text-[11px] bg-pink-50 text-pink-800 border border-pink-200 px-2 py-0.5 rounded-md font-bold">${sol.area}</span>
                   ${sol.tipo_compra && sol.tipo_compra !== "NORMAL" ? `<span class="text-[11px] bg-rose-600 text-white px-2 py-0.5 rounded-md font-bold">${sol.tipo_compra}</span>` : ""}
-                  <span class="text-xs text-slate-500">Por: <b class="text-slate-700">${sol.solicitado_por}</b> (${fechaFmt})</span>
+                  <span class="text-xs text-slate-500">Por: <b class="text-slate-700">${sol.solicitado_por}</b> (${fechaFmt}${horaStr ? ` ${horaStr}` : ""})</span>
                   ${sol.fecha_requerida ? `<span class="text-xs text-slate-500">• Req.: <b>${sol.fecha_requerida}</b></span>` : ""}
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                   <span class="text-xs font-extrabold text-rose-800 bg-rose-50 border border-rose-200 px-3 py-1 rounded-lg tabular-nums" data-sol-total="${sol.id_solicitud}">Total: ${formatoMoneda(totalEst)}</span>
                   ${
                     puedeGestionarPedido &&
-                    sol.estado !== "SOLICITADA" &&
-                    sol.estado !== "CANCELADA" &&
-                    !estaPagada
-                      ? `<button type="button" data-sol-pagar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
-                          class="btn-marcar-pagada text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
-                          ✓ Marcar Pagada
+                    sol.estado !== "RECIBIDA" &&
+                    sol.estado !== "CANCELADA"
+                      ? `<button type="button" data-sol-editar="${sol.id_solicitud}"
+                          class="btn-editar-orden text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
+                          ✏️ Editar Orden
                         </button>`
                       : ""
                   }
                   ${
-                    puedeGestionarPedido && sol.estado === "SOLICITADA"
-                      ? `<button type="button" data-sol-preview="${sol.id_solicitud}"
-                          class="btn-preview-proveedores text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
-                          👁️ Vista Previa por Proveedor
+                    sol.estado === "RECIBIDA" || sol.estado === "CANCELADA" || !puedeGestionarPedido
+                      ? `<button type="button" data-sol-pdf="${sol.id_solicitud}"
+                          class="btn-pdf-sol text-xs bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
+                          📄 Orden PDF
+                        </button>`
+                      : ""
+                  }
+                  ${
+                    puedeGestionarPedido &&
+                    sol.estado !== "SOLICITADA" &&
+                    sol.estado !== "CANCELADA" &&
+                    !estaPagada
+                      ? `<button type="button" data-sol-pagar="${sol.id_solicitud}" data-folio="${sol.folio_solicitud}"
+                          class="btn-marcar-pagada text-xs bg-emerald-700 hover:bg-emerald-800 text-white px-3 py-1.5 rounded-xl font-bold transition cursor-pointer">
+                          ✓ Marcar Pagada
                         </button>`
                       : ""
                   }
@@ -1639,8 +2477,8 @@ export async function renderVistaCompras(container) {
                     sol.estado !== "RECIBIDA" &&
                     sol.estado !== "CANCELADA"
                       ? `<button type="button" data-sol-pedir="${sol.id_solicitud}"
-                          class="btn-emitir-pedido w-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl shadow-xs cursor-pointer transition">
-                          🛒 Guardar En Pedido
+                          class="btn-emitir-pedido w-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold py-2.5 px-3 rounded-xl shadow-xs cursor-pointer transition">
+                          🛒 Guardar Pedido e Imprimir PDF
                         </button>`
                       : `<span class="text-[11px] text-slate-600 font-semibold py-2 leading-tight">
                           ${metodoPago} • ${condicionPago.replace("_", " ")}
@@ -1676,17 +2514,27 @@ export async function renderVistaCompras(container) {
             </div>
             <div>
               <h2 class="font-extrabold text-lg sm:text-xl text-slate-900 tracking-tight">
-                Compras, Pagos e Historial — ${ranchoNombre}
+                Compras, Órdenes PDF e Historial — ${ranchoNombre}
               </h2>
               <p class="text-xs text-slate-500 mt-0.5">
-                Asigna proveedores por producto, revisa la vista previa antes de enviar y controla facturas pendientes por pagar.
+                Las requisiciones se consolidan automáticamente por proveedor. Al guardar el pedido se abre el PDF listo para imprimir o guardar.
               </p>
             </div>
           </div>
-          <button type="button" id="btn-ir-nueva-req-desde-compras"
-            class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition shrink-0">
-            + Nueva Requisición
-          </button>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            ${
+              puedeGestionarPedido
+                ? `<button type="button" id="btn-nueva-orden-manual"
+                    class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition">
+                    ➕ Nueva Orden Manual
+                  </button>`
+                : ""
+            }
+            <button type="button" id="btn-ir-nueva-req-desde-compras"
+              class="bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold px-4 py-2.5 rounded-2xl shadow-xs cursor-pointer transition">
+              + Nueva Requisición
+            </button>
+          </div>
         </div>
 
         <div class="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white">
@@ -1725,10 +2573,24 @@ export async function renderVistaCompras(container) {
             </button>
           </div>
 
-          <div class="w-full sm:w-72">
+          <div class="flex flex-wrap items-center gap-2">
             <input id="buscador-historial-compras" type="text"
-              placeholder="🔍 Buscar folio, factura, proveedor..."
-              class="w-full rounded-xl border border-rose-200 bg-rose-50/30 focus:bg-white px-3.5 py-2 text-xs focus:border-rose-500 focus:outline-none transition" />
+              placeholder="🔍 Filtrar texto (folio, proveedor, producto)..."
+              class="w-full sm:w-64 rounded-xl border border-rose-200 bg-rose-50/30 focus:bg-white px-3.5 py-2 text-xs focus:border-rose-500 focus:outline-none transition" />
+            ${
+              filtroTabCompras === "HISTORIAL"
+                ? `
+                  <input id="filtro-hist-mes" type="month" title="Filtrar por mes"
+                    class="rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none" />
+                  <input id="filtro-hist-fecha" type="date" title="Filtrar por fecha"
+                    class="rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none" />
+                  <input id="filtro-hist-hora" type="text" placeholder="Hora (ej. 14:30)"
+                    class="w-28 rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none" />
+                  <input id="filtro-hist-orden" type="text" placeholder="Orden / Folio"
+                    class="w-32 rounded-xl border border-rose-200 bg-white px-2.5 py-2 text-xs focus:border-rose-500 focus:outline-none" />
+                `
+                : ""
+            }
           </div>
         </div>
       </div>
@@ -1736,6 +2598,16 @@ export async function renderVistaCompras(container) {
       <div class="space-y-4">${tarjetasSolicitudes}</div>
     </div>
   `;
+
+  document
+    .getElementById("btn-nueva-orden-manual")
+    ?.addEventListener("click", () => {
+      abrirModalOrdenCompraEditor({
+        sol: null,
+        proveedoresList,
+        onSaved: () => renderVistaCompras(container),
+      });
+    });
 
   document
     .getElementById("btn-ir-nueva-req-desde-compras")
@@ -1750,15 +2622,47 @@ export async function renderVistaCompras(container) {
     });
   });
 
-  document
-    .getElementById("buscador-historial-compras")
-    ?.addEventListener("input", (e) => {
-      const q = e.target.value.toLowerCase().trim();
-      container.querySelectorAll(".card-compra-item").forEach((card) => {
-        const match = !q || (card.dataset.search || "").includes(q);
-        card.style.display = match ? "" : "none";
-      });
+  const aplicarFiltrosCompras = () => {
+    const q = (
+      document.getElementById("buscador-historial-compras")?.value || ""
+    )
+      .toLowerCase()
+      .trim();
+    const mes = (
+      document.getElementById("filtro-hist-mes")?.value || ""
+    ).trim();
+    const fecha = (
+      document.getElementById("filtro-hist-fecha")?.value || ""
+    ).trim();
+    const hora = (document.getElementById("filtro-hist-hora")?.value || "")
+      .toLowerCase()
+      .trim();
+    const orden = (document.getElementById("filtro-hist-orden")?.value || "")
+      .toLowerCase()
+      .trim();
+
+    container.querySelectorAll(".card-compra-item").forEach((card) => {
+      const okTexto = !q || (card.dataset.search || "").includes(q);
+      const okMes = !mes || card.dataset.mes === mes;
+      const okFecha = !fecha || card.dataset.fecha === fecha;
+      const okHora =
+        !hora || (card.dataset.hora || "").toLowerCase().includes(hora);
+      const okOrden = !orden || (card.dataset.folio || "").includes(orden);
+      card.style.display =
+        okTexto && okMes && okFecha && okHora && okOrden ? "" : "none";
     });
+  };
+
+  [
+    "buscador-historial-compras",
+    "filtro-hist-mes",
+    "filtro-hist-fecha",
+    "filtro-hist-hora",
+    "filtro-hist-orden",
+  ].forEach((id) => {
+    document.getElementById(id)?.addEventListener("input", aplicarFiltrosCompras);
+    document.getElementById(id)?.addEventListener("change", aplicarFiltrosCompras);
+  });
 
   container.querySelectorAll(".inp-det-compra").forEach((inp) => {
     inp.addEventListener("input", () => {
@@ -1795,6 +2699,30 @@ export async function renderVistaCompras(container) {
     });
   });
 
+  container.querySelectorAll(".btn-pdf-sol").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sol = solicitudes.find(
+        (s) => Number(s.id_solicitud) === Number(btn.dataset.solPdf),
+      );
+      if (sol) imprimirOrdenCompraPDF(sol);
+    });
+  });
+
+  container.querySelectorAll(".btn-editar-orden").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sol = solicitudes.find(
+        (s) => Number(s.id_solicitud) === Number(btn.dataset.solEditar),
+      );
+      if (sol) {
+        abrirModalOrdenCompraEditor({
+          sol,
+          proveedoresList,
+          onSaved: () => renderVistaCompras(container),
+        });
+      }
+    });
+  });
+
   container.querySelectorAll(".btn-marcar-pagada").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!db || !puedeGestionarPedido) return;
@@ -1814,183 +2742,6 @@ export async function renderVistaCompras(container) {
 
       mostrarToast(`✅ Orden ${folio} marcada como PAGADA.`, "success");
       renderVistaCompras(container);
-    });
-  });
-
-  container.querySelectorAll(".btn-preview-proveedores").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (!db || !puedeGestionarPedido) return;
-      const idSol = Number(btn.dataset.solPreview);
-      const solObj = solicitudes.find((s) => Number(s.id_solicitud) === idSol);
-      const card = container.querySelector(`[data-sol-card="${idSol}"]`);
-      if (!solObj || !card) return;
-
-      const provCabecera = (
-        card.querySelector(`[data-sol-prov="${idSol}"]`)?.value || ""
-      ).trim();
-      const folioFactura = (
-        card.querySelector(`[data-sol-fact="${idSol}"]`)?.value || ""
-      ).trim();
-      const metodoPago =
-        card.querySelector(`[data-sol-metodo="${idSol}"]`)?.value ||
-        "TRANSFERENCIA";
-      const condicionPago =
-        card.querySelector(`[data-sol-condicion="${idSol}"]`)?.value ||
-        "CONTADO";
-      const fechaVenc = calcularFechaVencimiento(condicionPago);
-
-      const dets = solObj.solicitudes_compra_detalle || [];
-      const grupos = new Map();
-      const sinProveedor = [];
-
-      card.querySelectorAll("[data-det-row]").forEach((row) => {
-        const detId = Number(row.dataset.detRow);
-        const detOriginal = dets.find((d) => Number(d.id_detalle) === detId);
-        if (!detOriginal) return;
-
-        const inpCant = row.querySelector('[data-campo="cantidad_pedida"]');
-        const inpCost = row.querySelector('[data-campo="costo_unitario"]');
-        const inpProv = row.querySelector(`[data-det-prov="${detId}"]`);
-
-        const factor =
-          Number(inpCant?.dataset.factor || 1) > 0
-            ? Number(inpCant.dataset.factor)
-            : 1;
-        const cantEnvase = Number(inpCant?.value || 0);
-        const costoEnvase = Number(inpCost?.value || 0);
-        const { unidadPedido } = obtenerInfoEmpaque(detOriginal);
-
-        const provLinea = (
-          inpProv?.value ||
-          provCabecera ||
-          detOriginal.proveedor_sugerido ||
-          ""
-        )
-          .trim()
-          .toUpperCase();
-
-        const itemInfo = {
-          detId,
-          detOriginal,
-          nombre_producto: detOriginal.nombre_producto,
-          codigo_barras: detOriginal.codigo_barras,
-          unidadPedido,
-          cantEnvase,
-          costoEnvase,
-          cantidad_pedida: Number((cantEnvase * factor).toFixed(3)),
-          costo_unitario: Number((costoEnvase / factor).toFixed(4)),
-          proveedor_sugerido: provLinea || null,
-        };
-
-        if (!provLinea) {
-          sinProveedor.push(itemInfo);
-        } else {
-          if (!grupos.has(provLinea)) grupos.set(provLinea, []);
-          grupos.get(provLinea).push(itemInfo);
-        }
-      });
-
-      if (grupos.size === 0) {
-        mostrarToast(
-          "Asigna al menos un proveedor (en la cabecera o en cada producto).",
-          "warning",
-        );
-        return;
-      }
-
-      abrirModalVistaPreviaProveedores({
-        solObj,
-        grupos,
-        sinProveedor,
-        metodoPago,
-        condicionPago,
-        folioFactura,
-        onConfirm: async () => {
-          const todosItems = [
-            ...Array.from(grupos.values()).flat(),
-            ...sinProveedor,
-          ];
-          await Promise.all(
-            todosItems.map((it) =>
-              db
-                .from("solicitudes_compra_detalle")
-                .update({
-                  cantidad_pedida: it.cantidad_pedida,
-                  costo_unitario: it.costo_unitario,
-                  proveedor_sugerido: it.proveedor_sugerido,
-                })
-                .eq("id_detalle", it.detId),
-            ),
-          );
-
-          const entradas = Array.from(grupos.entries());
-          for (let i = 0; i < entradas.length; i++) {
-            const [provNombre, itemsGrupo] = entradas[i];
-            const usarOriginal = i === 0 && sinProveedor.length === 0;
-
-            if (usarOriginal) {
-              await db
-                .from("solicitudes_compra")
-                .update({
-                  estado: "EN_PEDIDO",
-                  proveedor: provNombre,
-                  folio_factura: folioFactura || null,
-                  metodo_pago: metodoPago,
-                  condicion_pago: condicionPago,
-                  fecha_vencimiento_pago: fechaVenc,
-                  revisado_por:
-                    state.currentUser?.nombre ||
-                    state.currentUser?.id_usuario ||
-                    "Compras",
-                  fecha_pedido: new Date().toISOString(),
-                })
-                .eq("id_solicitud", idSol);
-            } else {
-              const nuevoFolio = `${solObj.folio_solicitud}-P${i + 1}`;
-              const { data: nuevaSol, error: errNueva } = await db
-                .from("solicitudes_compra")
-                .insert({
-                  folio_solicitud: nuevoFolio,
-                  id_rancho: solObj.id_rancho,
-                  area: solObj.area,
-                  proveedor: provNombre,
-                  folio_factura: folioFactura || null,
-                  metodo_pago: metodoPago,
-                  condicion_pago: condicionPago,
-                  fecha_vencimiento_pago: fechaVenc,
-                  fecha_requerida: solObj.fecha_requerida || null,
-                  tipo_compra: solObj.tipo_compra || "NORMAL",
-                  observaciones: `Generada desde ${solObj.folio_solicitud} (${provNombre})`,
-                  solicitado_por: solObj.solicitado_por,
-                  revisado_por:
-                    state.currentUser?.nombre ||
-                    state.currentUser?.id_usuario ||
-                    "Compras",
-                  fecha_pedido: new Date().toISOString(),
-                  estado: "EN_PEDIDO",
-                })
-                .select("id_solicitud")
-                .single();
-
-              if (errNueva) throw errNueva;
-
-              const idsMover = itemsGrupo.map((x) => x.detId);
-              const { error: errMove } = await db
-                .from("solicitudes_compra_detalle")
-                .update({ id_solicitud: nuevaSol.id_solicitud })
-                .in("id_detalle", idsMover);
-
-              if (errMove) throw errMove;
-            }
-          }
-
-          mostrarToast(
-            `✅ Se generaron ${entradas.length} orden(es) de compra por proveedor.`,
-            "success",
-          );
-          renderVistaCompras(container);
-        },
-      });
     });
   });
 
@@ -2091,7 +2842,7 @@ export async function renderVistaCompras(container) {
       const textoOriginalBtn = btn.innerHTML;
       btn.disabled = true;
       btn.classList.add("opacity-70", "cursor-wait");
-      btn.innerHTML = `⏳ Guardando pedido...`;
+      btn.innerHTML = `⏳ Guardando y abriendo PDF...`;
 
       try {
         const fechaVenc = calcularFechaVencimiento(condicionPago);
@@ -2164,6 +2915,7 @@ export async function renderVistaCompras(container) {
 
         await Promise.all(promesasPartidas);
 
+        const ahoraIso = new Date().toISOString();
         const { error } = await db
           .from("solicitudes_compra")
           .update({
@@ -2177,7 +2929,7 @@ export async function renderVistaCompras(container) {
               state.currentUser?.nombre ||
               state.currentUser?.id_usuario ||
               "Compras",
-            fecha_pedido: new Date().toISOString(),
+            fecha_pedido: ahoraIso,
           })
           .eq("id_solicitud", idSol);
 
@@ -2189,10 +2941,34 @@ export async function renderVistaCompras(container) {
           return;
         }
 
+        // Armar la orden con los datos recién guardados para imprimir / guardar PDF
+        const detsActualizados = (solObj?.solicitudes_compra_detalle || []).map((d) => {
+          const upd = updatesById.get(Number(d.id_detalle));
+          return upd ? { ...d, ...upd } : d;
+        });
+
+        const solActualizadaParaPdf = {
+          ...solObj,
+          estado: "EN_PEDIDO",
+          proveedor: provFinal,
+          folio_factura: fact || null,
+          metodo_pago: metodoPago,
+          condicion_pago: condicionPago,
+          fecha_vencimiento_pago: fechaVenc,
+          revisado_por:
+            state.currentUser?.nombre ||
+            state.currentUser?.id_usuario ||
+            "Compras",
+          fecha_pedido: ahoraIso,
+          solicitudes_compra_detalle: detsActualizados,
+        };
+
         mostrarToast(
-          `🛒 Pedido guardado como EN_PEDIDO (${provFinal}).`,
+          `🛒 Pedido guardado (${provFinal}). Abriendo Orden PDF...`,
           "success",
         );
+
+        imprimirOrdenCompraPDF(solActualizadaParaPdf);
         renderVistaCompras(container);
       } catch (err) {
         mostrarToast("Error inesperado al guardar: " + err.message, "error");

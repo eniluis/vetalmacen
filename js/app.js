@@ -3,7 +3,7 @@ import { RANCH_NAMES, state } from "./config.js?v=14";
 import {
   renderVistaCompras,
   renderVistaRequisiciones,
-} from "./compras.js?v=8";
+} from "./compras.js?v=9";
 import {
   cargarRanchosActivos,
   iniciarSesionConPin,
