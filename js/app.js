@@ -1,5 +1,5 @@
 // js/app.js
-import { RANCH_NAMES, state } from "./config.js?v=1a";
+import { RANCH_NAMES, state } from "./config.js?v=14";
 import {
   renderVistaCompras,
   renderVistaRequisiciones,
