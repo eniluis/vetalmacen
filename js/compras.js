@@ -309,17 +309,18 @@ async function autoSepararSolicitudesPorProveedor(db, ranchoId) {
 // ============================================================================
 // GENERADOR DE PDF / IMPRESIÓN ELEGANTE — ORDEN DE COMPRA MATANUZKA
 // ============================================================================
-export function imprimirOrdenCompraPDF(sol) {
+export async function imprimirOrdenCompraPDF(sol) {
   const ranchoNombre = RANCH_NAMES[sol.id_rancho] || sol.id_rancho || "MATANUZKA";
   const provNombre =
     sol.proveedor || sol._proveedor_auto || "PROVEEDOR POR DEFINIR";
-  const fechaEmision = sol.fecha_pedido || sol.creado_en
-    ? new Date(sol.fecha_pedido || sol.creado_en).toLocaleDateString("es-MX", {
-        day: "2-digit",
-        month: "2-digit",
-        year: "numeric",
-      })
-    : new Date().toLocaleDateString("es-MX");
+  const fechaEmision =
+    sol.fecha_pedido || sol.creado_en
+      ? new Date(sol.fecha_pedido || sol.creado_en).toLocaleDateString("es-MX", {
+          day: "2-digit",
+          month: "2-digit",
+          year: "numeric",
+        })
+      : new Date().toLocaleDateString("es-MX");
   const fechaEntrega = sol.fecha_entrega || sol.fecha_requerida || fechaEmision;
   const formaPago = sol.forma_pago_sat || "99 POR DEFINIR";
   const metodoPago =
@@ -376,24 +377,137 @@ export function imprimirOrdenCompraPDF(sol) {
 
       return `
         <tr>
-          <td class="mono center">${d.codigo_barras || "-"}</td>
-          <td class="num bold">${cantMostrar.toFixed(1)}</td>
-          <td class="center">${String(unidadPedido || "UNIDAD").toUpperCase()}</td>
-          <td>
-            <div class="prod-nom">${d.nombre_producto || ""}</div>
-            ${nota ? `<div class="prod-nota">${nota}</div>` : ""}
+          <td style="font-family: Consolas, monospace; font-size: 8.5px; text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${d.codigo_barras || "-"}</td>
+          <td style="text-align: right; font-weight: 700; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${cantMostrar.toFixed(1)}</td>
+          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${String(unidadPedido || "UNIDAD").toUpperCase()}</td>
+          <td style="padding: 5px; border: 1px solid #cbd5e1;">
+            <div style="font-weight: 700; color: #0f172a;">${d.nombre_producto || ""}</div>
+            ${nota ? `<div style="font-size: 8px; color: #475569; margin-top: 1px; font-style: italic;">${nota}</div>` : ""}
           </td>
-          <td class="num">${descPct.toFixed(1)}</td>
-          <td class="num">${formatoMoneda(precioUnitMostrar)}</td>
-          <td class="num bold">${formatoMoneda(importeBruto)}</td>
-          <td class="num">${formatoMoneda(ivaMonto)}</td>
-          <td class="center">${moneda}</td>
-          <td class="center">${tipoCambio}</td>
+          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1;">${descPct.toFixed(1)}</td>
+          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(precioUnitMostrar)}</td>
+          <td style="text-align: right; font-weight: 700; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(importeBruto)}</td>
+          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(ivaMonto)}</td>
+          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${moneda}</td>
+          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${tipoCambio}</td>
         </tr>`;
     })
     .join("");
 
   const totalFinal = importeTotal - descuentoTotal + ivaTotal;
+  const nombreArchivoPdf = `${sol.folio_solicitud || "ORDEN_COMPRA"}_${sol.id_rancho || "MATANUZKA"}.pdf`;
+
+  const htmlContenido = `
+    <div style="font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; background: #fff; padding: 4px;">
+      <div style="background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%); color: #fff; padding: 14px 18px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <img src="./img/logo-matanuzka.png" style="height: 44px; width: auto; background: #fff; border-radius: 6px; padding: 3px;" onerror="this.style.display='none'" alt="Matanuzka" />
+          <div>
+            <h1 style="font-size: 20px; font-weight: 800; letter-spacing: 0.5px; margin: 0;">MATANUZKA</h1>
+            <p style="font-size: 10px; color: #a7f3d0; margin: 2px 0 0;">Orden de Compra Oficial • [${ranchoNombre}]</p>
+          </div>
+        </div>
+        <div style="text-align: right;">
+          <div style="font-size: 9px; text-transform: uppercase; color: #cbd5e1;">Orden de Compra</div>
+          <div style="font-size: 15px; font-weight: 800; color: #fff; margin-top: 2px;">${sol.folio_solicitud}</div>
+          <div style="font-size: 9.5px; color: #e2e8f0; margin-top: 2px;">Emisión: ${fechaEmision}  |  Entrega: ${fechaEntrega}</div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 12px;">
+        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 11px; background: #f8fafc;">
+          <div style="font-size: 9px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Datos del Proveedor</div>
+          <div style="margin-bottom: 2px;"><b>Proveedor:</b> ${provNombre}</div>
+          <div style="margin-bottom: 2px;"><b>RFC:</b> ${sol.proveedor_rfc || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Domicilio:</b> ${sol.proveedor_domicilio || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Teléfono:</b> ${sol.proveedor_telefono || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Email:</b> ${sol.proveedor_email || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Contacto:</b> ${sol.proveedor_contacto || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Forma Pago:</b> ${formaPago} METODO DE PAGO: ${metodoPago}</div>
+          <div style="margin-bottom: 2px;"><b>Condiciones de Pago:</b> ${String(sol.condicion_pago || "").replace("_", " ")}</div>
+          <div style="margin-bottom: 2px;"><b>Fecha Entrega:</b> ${fechaEntrega}</div>
+          <div><b>Observaciones Generales:</b> ${sol.observaciones || ""}</div>
+        </div>
+
+        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 11px; background: #f8fafc;">
+          <div style="font-size: 9px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Datos de la Empresa</div>
+          <div style="margin-bottom: 2px;"><b>Empresa:</b> MATANUZKA</div>
+          <div style="margin-bottom: 2px;"><b>RFC:</b> MATANUZKA</div>
+          <div style="margin-bottom: 2px;"><b>Domicilio:</b> ZAC 1 ZAC, ZAC, ZAC, México, C.P. 12345</div>
+          <div style="margin-bottom: 2px;"><b>Tel.:</b> ${sol.empresa_telefono || ""}</div>
+          <div style="margin-bottom: 2px;"><b>Compró:</b> ${compro}</div>
+          <div><b>Factura / Ref.:</b> ${sol.folio_factura || "Pendiente"}</div>
+        </div>
+      </div>
+
+      <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin: 8px 0 5px; display: flex; justify-content: space-between; border-top: 1.5px solid #0f172a; padding-top: 5px;">
+        <span>Detalles Compra</span>
+        <span style="font-size: 9.5px; font-weight: 600; color: #475569;">Compró: <b>${compro}</b></span>
+      </div>
+
+      <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 9px;">
+        <thead>
+          <tr>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Cod. Prod.</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Cant.</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Unidad</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Descripción Producto</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Desc. %</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Precio Unit.</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Importe</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">IVA</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Mon.</th>
+            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">T.C.</th>
+          </tr>
+        </thead>
+        <tbody>${filasHtml}</tbody>
+      </table>
+
+      <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: start; margin-top: 6px;">
+        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; min-height: 70px; font-size: 9px; color: #334155;">
+          <div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 4px;">Observaciones Generales</div>
+          <div>${sol.observaciones || "Sin observaciones adicionales."}</div>
+        </div>
+
+        <div style="border: 1px solid #065f46; border-radius: 8px; overflow: hidden;">
+          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>Importe Total:</span><b>${formatoMoneda(importeTotal)}</b></div>
+          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>Descuento:</span><span>${formatoMoneda(descuentoTotal)}</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>IVA:</span><span>${formatoMoneda(ivaTotal)}</span></div>
+          <div style="display: flex; justify-content: space-between; padding: 7px 9px; background: #064e3b; color: #fff; font-size: 11.5px; font-weight: 800;"><span>Total Compra (${moneda}):</span><span>${formatoMoneda(totalFinal)}</span></div>
+        </div>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-top: 34px; text-align: center;">
+        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Elaboró / Compras<br>${compro}</div>
+        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Autorizó<br>Gerencia / Administración</div>
+        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Recibió Conforme<br>Almacén ${ranchoNombre}</div>
+      </div>
+    </div>
+  `;
+
+  if (typeof window.html2pdf === "function") {
+    const temp = document.createElement("div");
+    temp.innerHTML = htmlContenido;
+    temp.style.width = "195mm";
+    document.body.appendChild(temp);
+
+    try {
+      await window
+        .html2pdf()
+        .set({
+          margin: [8, 8, 8, 8],
+          filename: nombreArchivoPdf,
+          image: { type: "jpeg", quality: 0.98 },
+          html2canvas: { scale: 2, useCORS: true, logging: false },
+          jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
+        })
+        .from(temp)
+        .save();
+    } finally {
+      temp.remove();
+    }
+    return;
+  }
 
   const win = window.open("", "_blank", "width=980,height=780");
   if (!win) {
@@ -403,260 +517,9 @@ export function imprimirOrdenCompraPDF(sol) {
     );
     return;
   }
-
-  win.document.write(`
-    <!doctype html>
-    <html lang="es">
-    <head>
-      <meta charset="UTF-8" />
-      <title>Orden de Compra ${sol.folio_solicitud} - ${ranchoNombre}</title>
-      <style>
-        @page { size: letter portrait; margin: 10mm; }
-        * { box-sizing: border-box; margin: 0; padding: 0; }
-        body {
-          font-family: "Segoe UI", Arial, Helvetica, sans-serif;
-          color: #0f172a;
-          font-size: 10.5px;
-          background: #fff;
-        }
-        .header-band {
-          background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%);
-          color: #fff;
-          padding: 14px 20px;
-          border-radius: 10px;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          margin-bottom: 12px;
-        }
-        .brand-wrap { display: flex; align-items: center; gap: 12px; }
-        .brand-logo {
-          height: 46px;
-          width: auto;
-          background: #fff;
-          border-radius: 6px;
-          padding: 3px;
-        }
-        .brand h1 { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
-        .brand p { font-size: 10px; color: #a7f3d0; margin-top: 2px; }
-        .folio-box { text-align: right; }
-        .folio-tag { font-size: 9px; text-transform: uppercase; color: #cbd5e1; letter-spacing: 0.8px; }
-        .folio-num { font-size: 15px; font-weight: 800; color: #fff; margin-top: 2px; }
-        .folio-date { font-size: 10px; color: #e2e8f0; margin-top: 2px; }
-
-        .info-grid {
-          display: grid;
-          grid-template-columns: 1.35fr 1fr;
-          gap: 10px;
-          margin-bottom: 12px;
-        }
-        .card {
-          border: 1px solid #cbd5e1;
-          border-radius: 8px;
-          padding: 10px 12px;
-          background: #f8fafc;
-        }
-        .card-title {
-          font-size: 9px;
-          font-weight: 800;
-          text-transform: uppercase;
-          color: #065f46;
-          border-bottom: 1px solid #cbd5e1;
-          padding-bottom: 4px;
-          margin-bottom: 6px;
-          letter-spacing: 0.5px;
-        }
-        .kv { display: flex; gap: 6px; margin-bottom: 3px; line-height: 1.3; }
-        .kv .k { font-weight: 700; color: #475569; min-width: 102px; }
-        .kv .v { color: #0f172a; }
-
-        .sec-title {
-          font-size: 11px;
-          font-weight: 800;
-          color: #0f172a;
-          margin: 10px 0 6px;
-          display: flex;
-          justify-content: space-between;
-          align-items: center;
-          border-top: 1.5px solid #0f172a;
-          padding-top: 6px;
-        }
-        .sec-title span.sub { font-size: 10px; font-weight: 600; color: #475569; }
-
-        table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-        th {
-          background: #0f172a;
-          color: #fff;
-          font-size: 8.5px;
-          text-transform: uppercase;
-          padding: 6px 5px;
-          border: 1px solid #0f172a;
-          text-align: center;
-        }
-        td {
-          padding: 5px;
-          border: 1px solid #cbd5e1;
-          vertical-align: top;
-          font-size: 9.5px;
-        }
-        tr:nth-child(even) td { background: #f8fafc; }
-        .mono { font-family: Consolas, "Courier New", monospace; font-size: 9px; }
-        .num { text-align: right; white-space: nowrap; }
-        .center { text-align: center; }
-        .bold { font-weight: 700; }
-        .prod-nom { font-weight: 700; color: #0f172a; }
-        .prod-nota { font-size: 8.5px; color: #475569; margin-top: 1px; font-style: italic; }
-
-        .bottom-grid {
-          display: grid;
-          grid-template-columns: 1.4fr 1fr;
-          gap: 12px;
-          align-items: start;
-          margin-top: 8px;
-        }
-        .obs-box {
-          border: 1px solid #cbd5e1;
-          border-radius: 8px;
-          padding: 9px 12px;
-          min-height: 78px;
-          font-size: 9.5px;
-          color: #334155;
-        }
-        .totals-box {
-          border: 1px solid #065f46;
-          border-radius: 8px;
-          overflow: hidden;
-        }
-        .tot-row {
-          display: flex;
-          justify-content: space-between;
-          padding: 5px 10px;
-          border-bottom: 1px solid #e2e8f0;
-          font-size: 10px;
-        }
-        .tot-row.final {
-          background: #064e3b;
-          color: #fff;
-          font-size: 12.5px;
-          font-weight: 800;
-          padding: 8px 10px;
-          border-bottom: 0;
-        }
-
-        .signatures {
-          display: grid;
-          grid-template-columns: 1fr 1fr 1fr;
-          gap: 24px;
-          margin-top: 38px;
-          text-align: center;
-        }
-        .sig-line {
-          border-top: 1px solid #334155;
-          padding-top: 5px;
-          font-size: 9px;
-          font-weight: 700;
-          color: #475569;
-        }
-        @media print {
-          body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-        }
-      </style>
-    </head>
-    <body>
-      <div class="header-band">
-        <div class="brand-wrap">
-          <img src="./img/logo-matanuzka.png" class="brand-logo" onerror="this.style.display='none'" alt="Matanuzka" />
-          <div class="brand">
-            <h1>MATANUZKA</h1>
-            <p>Orden de Compra Oficial • [${ranchoNombre}]</p>
-          </div>
-        </div>
-        <div class="folio-box">
-          <div class="folio-tag">Orden de Compra</div>
-          <div class="folio-num">${sol.folio_solicitud}</div>
-          <div class="folio-date">Emisión: ${fechaEmision}  |  Entrega: ${fechaEntrega}</div>
-        </div>
-      </div>
-
-      <div class="info-grid">
-        <div class="card">
-          <div class="card-title">Datos del Proveedor</div>
-          <div class="kv"><span class="k">Proveedor:</span><span class="v bold">${provNombre}</span></div>
-          <div class="kv"><span class="k">RFC:</span><span class="v">${sol.proveedor_rfc || ""}</span></div>
-          <div class="kv"><span class="k">Domicilio:</span><span class="v">${sol.proveedor_domicilio || ""}</span></div>
-          <div class="kv"><span class="k">Teléfono:</span><span class="v">${sol.proveedor_telefono || ""}</span></div>
-          <div class="kv"><span class="k">Email:</span><span class="v">${sol.proveedor_email || ""}</span></div>
-          <div class="kv"><span class="k">Contacto:</span><span class="v">${sol.proveedor_contacto || ""}</span></div>
-          <div class="kv"><span class="k">Forma Pago:</span><span class="v">${formaPago} METODO DE PAGO: ${metodoPago}</span></div>
-          <div class="kv"><span class="k">Condiciones de Pago:</span><span class="v">${String(sol.condicion_pago || "").replace("_", " ")}</span></div>
-          <div class="kv"><span class="k">Fecha Entrega:</span><span class="v bold">${fechaEntrega}</span></div>
-          <div class="kv"><span class="k">Observaciones Generales:</span><span class="v">${sol.observaciones || ""}</span></div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">Datos de la Empresa</div>
-          <div class="kv"><span class="k">Empresa:</span><span class="v bold">MATANUZKA</span></div>
-          <div class="kv"><span class="k">RFC:</span><span class="v bold">MATANUZKA</span></div>
-          <div class="kv"><span class="k">Domicilio:</span><span class="v">ZAC 1 ZAC, ZAC, ZAC, México, C.P. 12345</span></div>
-          <div class="kv"><span class="k">Tel.:</span><span class="v">${sol.empresa_telefono || ""}</span></div>
-          <div class="kv"><span class="k">Compró:</span><span class="v bold">${compro}</span></div>
-          <div class="kv"><span class="k">Factura / Ref.:</span><span class="v">${sol.folio_factura || "Pendiente"}</span></div>
-        </div>
-      </div>
-
-      <div class="sec-title">
-        <span>Detalles Compra</span>
-        <span class="sub">Compró: <b>${compro}</b></span>
-      </div>
-
-      <table>
-        <thead>
-          <tr>
-            <th style="width: 72px;">Cod. Prod.</th>
-            <th style="width: 50px;">Cant.</th>
-            <th style="width: 62px;">Unidad</th>
-            <th>Descripción Producto</th>
-            <th style="width: 44px;">Desc. %</th>
-            <th style="width: 72px;">Precio Unit.</th>
-            <th style="width: 78px;">Importe</th>
-            <th style="width: 64px;">IVA</th>
-            <th style="width: 40px;">Mon.</th>
-            <th style="width: 40px;">T.C.</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${filasHtml}
-        </tbody>
-      </table>
-
-      <div class="bottom-grid">
-        <div class="obs-box">
-          <div class="card-title">Observaciones Generales</div>
-          <div>${sol.observaciones || "Sin observaciones adicionales."}</div>
-        </div>
-
-        <div class="totals-box">
-          <div class="tot-row"><span>Importe Total:</span><span class="bold">${formatoMoneda(importeTotal)}</span></div>
-          <div class="tot-row"><span>Descuento:</span><span>${formatoMoneda(descuentoTotal)}</span></div>
-          <div class="tot-row"><span>IVA:</span><span>${formatoMoneda(ivaTotal)}</span></div>
-          <div class="tot-row final"><span>Total Compra (${moneda}):</span><span>${formatoMoneda(totalFinal)}</span></div>
-        </div>
-      </div>
-
-      <div class="signatures">
-        <div class="sig-line">Elaboró / Compras<br>${compro}</div>
-        <div class="sig-line">Autorizó<br>Gerencia / Administración</div>
-        <div class="sig-line">Recibió Conforme<br>Almacén ${ranchoNombre}</div>
-      </div>
-
-      <script>
-        window.onload = function() {
-          setTimeout(function() { window.print(); }, 220);
-        };
-      </script>
-    </body>
-    </html>
-  `);
+  win.document.write(
+    `<!doctype html><html lang="es"><head><meta charset="UTF-8"><title>${nombreArchivoPdf}</title></head><body>${htmlContenido}<script>window.onload=()=>setTimeout(()=>window.print(),220);<\/script></body></html>`,
+  );
   win.document.close();
 }
 
