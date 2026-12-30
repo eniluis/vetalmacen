@@ -1,4 +1,4 @@
-const CACHE_NAME = "vetalmacen-v20";
+const CACHE_NAME = "vetalmacen-v22";
 const ASSETS = [
   "./",
   "./index.html",
