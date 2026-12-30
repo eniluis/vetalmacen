@@ -25,6 +25,7 @@ let borradorCabecera = {
   proveedorSugerido: "",
 };
 let filtroTabCompras = "PENDIENTES"; // PENDIENTES | EN_CAMINO | POR_PAGAR | HISTORIAL
+let ordenesRecepcionAbiertas = new Set();
 
 function getDb() {
   const db = getSupabaseClientProtocolos();
@@ -2999,6 +3000,8 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
         return Math.max(0, obj - rec) > 0;
       }).length;
 
+      const estaAbierta = ordenesRecepcionAbiertas.has(Number(ped.id_solicitud));
+
       const rowsHtml = dets
         .map((d) => {
           const objetivo = Number(
@@ -3073,7 +3076,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
         .join("");
 
       return `
-        <details class="group border border-rose-200 rounded-2xl overflow-hidden bg-white shadow-2xs" data-ped-card="${ped.id_solicitud}">
+        <details class="group border border-rose-200 rounded-2xl overflow-hidden bg-white shadow-2xs" data-ped-card="${ped.id_solicitud}" ${estaAbierta ? "open" : ""}>
           <summary class="list-none cursor-pointer px-4 py-3.5 bg-rose-50/50 hover:bg-rose-50 flex flex-wrap items-center justify-between gap-2 transition">
             <div class="flex flex-wrap items-center gap-2">
               <span class="font-mono font-extrabold text-sm text-slate-900">${ped.folio_solicitud}</span>
@@ -3108,6 +3111,17 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
         </details>`;
     })
     .join("");
+
+  listaBox.querySelectorAll("details[data-ped-card]").forEach((det) => {
+    det.addEventListener("toggle", () => {
+      const id = Number(det.dataset.pedCard);
+      if (det.open) {
+        ordenesRecepcionAbiertas.add(id);
+      } else {
+        ordenesRecepcionAbiertas.delete(id);
+      }
+    });
+  });
 
   listaBox.querySelectorAll(".inp-buscar-en-pedido").forEach((inp) => {
     inp.addEventListener("input", () => {
@@ -3232,7 +3246,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
 
         const updateSolPayload = {
           estado: todoCompleto ? "RECIBIDA" : "RECIBIDA_PARCIAL",
-        };
+        }; 
         if (folioFacturaRecep) {
           updateSolPayload.folio_factura = folioFacturaRecep;
         }
@@ -3241,6 +3255,12 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
           .from("solicitudes_compra")
           .update(updateSolPayload)
           .eq("id_solicitud", solId);
+
+        if (todoCompleto) {
+          ordenesRecepcionAbiertas.delete(solId);
+        } else {
+          ordenesRecepcionAbiertas.add(solId);
+        }
 
         mostrarToast(
           `✅ Recibido +${cantEnvasesRec} ${unidadPed} (+${cantRec} ${unidadProd}) de ${nombreProd}.`,
