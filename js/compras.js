@@ -5,7 +5,7 @@ import {
   buscarProductosPorNombre,
   obtenerAlertasRancho,
   registrarEntradaCompleta,
-} from "./inventory.js?v=17";
+} from "./inventory.js?v=18";
 import { mostrarToast } from "./ui.js?v=13";
 import {
   appHooks,
@@ -214,7 +214,7 @@ async function autoSepararSolicitudesPorProveedor(db, ranchoId) {
   const solicitudes = await obtenerSolicitudes(ranchoId, ["SOLICITADA"]);
   if (!solicitudes.length) return 0;
 
-  const grupos = new Map(); // proveedor -> { solDestinoId, items[] }
+  const grupos = new Map();
   const sinProveedor = [];
 
   for (const sol of solicitudes) {
@@ -290,7 +290,6 @@ async function autoSepararSolicitudesPorProveedor(db, ranchoId) {
     }
   }
 
-  // Eliminar cualquier solicitud SOLICITADA que se haya quedado vacía (0 partidas)
   for (const sol of solicitudes) {
     if (idsSolsUsadas.has(sol.id_solicitud)) continue;
     const quedanSinProv = sinProveedor.some(
@@ -308,7 +307,7 @@ async function autoSepararSolicitudesPorProveedor(db, ranchoId) {
 }
 
 // ============================================================================
-// GENERADOR DE PDF / IMPRESIÓN ELEGANTE — ORDEN DE COMPRA MATANUZKA
+// GENERADOR DE PDF DIRECTO (jsPDF + AutoTable) — DESCARGA EN 1 CLIC
 // ============================================================================
 export async function imprimirOrdenCompraPDF(sol) {
   const ranchoNombre = RANCH_NAMES[sol.id_rancho] || sol.id_rancho || "MATANUZKA";
@@ -346,182 +345,314 @@ export async function imprimirOrdenCompraPDF(sol) {
   let descuentoTotal = 0;
   let ivaTotal = 0;
 
-  const filasHtml = detalles
-    .map((d) => {
-      const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
-      const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
-      const costUBase = Number(d.costo_unitario || 0);
+  const filasTabla = detalles.map((d) => {
+    const { factorTotal, unidadPedido } = obtenerInfoEmpaque(d);
+    const cantBase = Number(d.cantidad_pedida || d.cantidad_solicitada || 0);
+    const costUBase = Number(d.costo_unitario || 0);
 
-      const cantMostrar =
-        factorTotal > 1 ? Math.ceil(cantBase / factorTotal) : cantBase;
-      const precioUnitMostrar =
-        factorTotal > 1 ? costUBase * factorTotal : costUBase;
+    const cantMostrar =
+      factorTotal > 1 ? Math.ceil(cantBase / factorTotal) : cantBase;
+    const precioUnitMostrar =
+      factorTotal > 1 ? costUBase * factorTotal : costUBase;
 
-      const descPct = Number(d.descuento_pct || 0);
-      const ivaPct = Number(d.iva_pct || 0);
+    const descPct = Number(d.descuento_pct || 0);
+    const ivaPct = Number(d.iva_pct || 0);
 
-      const importeBruto = cantMostrar * precioUnitMostrar;
-      const descMonto = importeBruto * (descPct / 100);
-      const baseIva = importeBruto - descMonto;
-      const ivaMonto = baseIva * (ivaPct / 100);
+    const importeBruto = cantMostrar * precioUnitMostrar;
+    const descMonto = importeBruto * (descPct / 100);
+    const baseIva = importeBruto - descMonto;
+    const ivaMonto = baseIva * (ivaPct / 100);
 
-      importeTotal += importeBruto;
-      descuentoTotal += descMonto;
-      ivaTotal += ivaMonto;
+    importeTotal += importeBruto;
+    descuentoTotal += descMonto;
+    ivaTotal += ivaMonto;
 
-      const nota = [
-        d.nota_linea || "",
-        d.descripcion_secundaria ? `(${d.descripcion_secundaria})` : "",
-      ]
-        .filter(Boolean)
-        .join(" ");
+    const nota = [
+      d.nota_linea || "",
+      d.descripcion_secundaria ? `(${d.descripcion_secundaria})` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
 
-      return `
-        <tr>
-          <td style="font-family: Consolas, monospace; font-size: 8.5px; text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${d.codigo_barras || "-"}</td>
-          <td style="text-align: right; font-weight: 700; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${cantMostrar.toFixed(1)}</td>
-          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${String(unidadPedido || "UNIDAD").toUpperCase()}</td>
-          <td style="padding: 5px; border: 1px solid #cbd5e1;">
-            <div style="font-weight: 700; color: #0f172a;">${d.nombre_producto || ""}</div>
-            ${nota ? `<div style="font-size: 8px; color: #475569; margin-top: 1px; font-style: italic;">${nota}</div>` : ""}
-          </td>
-          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1;">${descPct.toFixed(1)}</td>
-          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(precioUnitMostrar)}</td>
-          <td style="text-align: right; font-weight: 700; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(importeBruto)}</td>
-          <td style="text-align: right; padding: 5px; border: 1px solid #cbd5e1; white-space: nowrap;">${formatoMoneda(ivaMonto)}</td>
-          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${moneda}</td>
-          <td style="text-align: center; padding: 5px; border: 1px solid #cbd5e1;">${tipoCambio}</td>
-        </tr>`;
-    })
-    .join("");
+    const descripcion = nota
+      ? `${d.nombre_producto || ""}\n${nota}`
+      : d.nombre_producto || "";
+
+    return [
+      d.codigo_barras || "-",
+      cantMostrar.toFixed(1),
+      String(unidadPedido || "UNIDAD").toUpperCase(),
+      descripcion,
+      descPct.toFixed(1),
+      formatoMoneda(precioUnitMostrar),
+      formatoMoneda(importeBruto),
+      formatoMoneda(ivaMonto),
+      moneda,
+      tipoCambio,
+    ];
+  });
 
   const totalFinal = importeTotal - descuentoTotal + ivaTotal;
   const nombreArchivoPdf = `${sol.folio_solicitud || "ORDEN_COMPRA"}_${sol.id_rancho || "MATANUZKA"}.pdf`;
 
-  const htmlContenido = `
-    <div style="font-family: 'Segoe UI', Arial, Helvetica, sans-serif; color: #0f172a; font-size: 10px; background: #fff; padding: 4px;">
-      <div style="background: linear-gradient(135deg, #064e3b 0%, #0f172a 100%); color: #fff; padding: 14px 18px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <img src="./img/logo-matanuzka.png" style="height: 44px; width: auto; background: #fff; border-radius: 6px; padding: 3px;" onerror="this.style.display='none'" alt="Matanuzka" />
-          <div>
-            <h1 style="font-size: 20px; font-weight: 800; letter-spacing: 0.5px; margin: 0;">MATANUZKA</h1>
-            <p style="font-size: 10px; color: #a7f3d0; margin: 2px 0 0;">Orden de Compra Oficial • [${ranchoNombre}]</p>
-          </div>
-        </div>
-        <div style="text-align: right;">
-          <div style="font-size: 9px; text-transform: uppercase; color: #cbd5e1;">Orden de Compra</div>
-          <div style="font-size: 15px; font-weight: 800; color: #fff; margin-top: 2px;">${sol.folio_solicitud}</div>
-          <div style="font-size: 9.5px; color: #e2e8f0; margin-top: 2px;">Emisión: ${fechaEmision}  |  Entrega: ${fechaEntrega}</div>
-        </div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-bottom: 12px;">
-        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 11px; background: #f8fafc;">
-          <div style="font-size: 9px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Datos del Proveedor</div>
-          <div style="margin-bottom: 2px;"><b>Proveedor:</b> ${provNombre}</div>
-          <div style="margin-bottom: 2px;"><b>RFC:</b> ${sol.proveedor_rfc || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Domicilio:</b> ${sol.proveedor_domicilio || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Teléfono:</b> ${sol.proveedor_telefono || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Email:</b> ${sol.proveedor_email || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Contacto:</b> ${sol.proveedor_contacto || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Forma Pago:</b> ${formaPago} METODO DE PAGO: ${metodoPago}</div>
-          <div style="margin-bottom: 2px;"><b>Condiciones de Pago:</b> ${String(sol.condicion_pago || "").replace("_", " ")}</div>
-          <div style="margin-bottom: 2px;"><b>Fecha Entrega:</b> ${fechaEntrega}</div>
-          <div><b>Observaciones Generales:</b> ${sol.observaciones || ""}</div>
-        </div>
-
-        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 11px; background: #f8fafc;">
-          <div style="font-size: 9px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 5px;">Datos de la Empresa</div>
-          <div style="margin-bottom: 2px;"><b>Empresa:</b> MATANUZKA</div>
-          <div style="margin-bottom: 2px;"><b>RFC:</b> MATANUZKA</div>
-          <div style="margin-bottom: 2px;"><b>Domicilio:</b> ZAC 1 ZAC, ZAC, ZAC, México, C.P. 12345</div>
-          <div style="margin-bottom: 2px;"><b>Tel.:</b> ${sol.empresa_telefono || ""}</div>
-          <div style="margin-bottom: 2px;"><b>Compró:</b> ${compro}</div>
-          <div><b>Factura / Ref.:</b> ${sol.folio_factura || "Pendiente"}</div>
-        </div>
-      </div>
-
-      <div style="font-size: 11px; font-weight: 800; color: #0f172a; margin: 8px 0 5px; display: flex; justify-content: space-between; border-top: 1.5px solid #0f172a; padding-top: 5px;">
-        <span>Detalles Compra</span>
-        <span style="font-size: 9.5px; font-weight: 600; color: #475569;">Compró: <b>${compro}</b></span>
-      </div>
-
-      <table style="width: 100%; border-collapse: collapse; margin-bottom: 10px; font-size: 9px;">
-        <thead>
-          <tr>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Cod. Prod.</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Cant.</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Unidad</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Descripción Producto</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Desc. %</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Precio Unit.</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Importe</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">IVA</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">Mon.</th>
-            <th style="background: #0f172a; color: #fff; font-size: 8px; text-transform: uppercase; padding: 5px 4px; border: 1px solid #0f172a;">T.C.</th>
-          </tr>
-        </thead>
-        <tbody>${filasHtml}</tbody>
-      </table>
-
-      <div style="display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; align-items: start; margin-top: 6px;">
-        <div style="border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; min-height: 70px; font-size: 9px; color: #334155;">
-          <div style="font-size: 8.5px; font-weight: 800; text-transform: uppercase; color: #065f46; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 4px;">Observaciones Generales</div>
-          <div>${sol.observaciones || "Sin observaciones adicionales."}</div>
-        </div>
-
-        <div style="border: 1px solid #065f46; border-radius: 8px; overflow: hidden;">
-          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>Importe Total:</span><b>${formatoMoneda(importeTotal)}</b></div>
-          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>Descuento:</span><span>${formatoMoneda(descuentoTotal)}</span></div>
-          <div style="display: flex; justify-content: space-between; padding: 5px 9px; border-bottom: 1px solid #e2e8f0; font-size: 9.5px;"><span>IVA:</span><span>${formatoMoneda(ivaTotal)}</span></div>
-          <div style="display: flex; justify-content: space-between; padding: 7px 9px; background: #064e3b; color: #fff; font-size: 11.5px; font-weight: 800;"><span>Total Compra (${moneda}):</span><span>${formatoMoneda(totalFinal)}</span></div>
-        </div>
-      </div>
-
-      <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; margin-top: 34px; text-align: center;">
-        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Elaboró / Compras<br>${compro}</div>
-        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Autorizó<br>Gerencia / Administración</div>
-        <div style="border-top: 1px solid #334155; padding-top: 4px; font-size: 8.5px; font-weight: 700; color: #475569;">Recibió Conforme<br>Almacén ${ranchoNombre}</div>
-      </div>
-    </div>
-  `;
-
-  if (typeof window.html2pdf === "function") {
-    const temp = document.createElement("div");
-    temp.innerHTML = htmlContenido;
-    temp.style.width = "195mm";
-    document.body.appendChild(temp);
-
-    try {
-      await window
-        .html2pdf()
-        .set({
-          margin: [8, 8, 8, 8],
-          filename: nombreArchivoPdf,
-          image: { type: "jpeg", quality: 0.98 },
-          html2canvas: { scale: 2, useCORS: true, logging: false },
-          jsPDF: { unit: "mm", format: "letter", orientation: "portrait" },
-        })
-        .from(temp)
-        .save();
-    } finally {
-      temp.remove();
-    }
-    return;
-  }
-
-  const win = window.open("", "_blank", "width=980,height=780");
-  if (!win) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
     mostrarToast(
-      "Permite las ventanas emergentes para imprimir o guardar el PDF.",
-      "warning",
+      "No se cargó la librería jsPDF. Recarga la página con Ctrl + F5.",
+      "error",
     );
     return;
   }
-  win.document.write(
-    `<!doctype html><html lang="es"><head><meta charset="UTF-8"><title>${nombreArchivoPdf}</title></head><body>${htmlContenido}<script>window.onload=()=>setTimeout(()=>window.print(),220);<\/script></body></html>`,
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "mm",
+    format: "letter",
+  });
+
+  const pageW = doc.internal.pageSize.getWidth();
+  const margin = 10;
+  const contentW = pageW - margin * 2;
+
+  // --- ENCABEZADO VERDE OSCURO MATANUZKA ---
+  doc.setFillColor(6, 78, 59); // #064e3b
+  doc.roundedRect(margin, margin, contentW, 22, 3, 3, "F");
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(18);
+  doc.text("MATANUZKA", margin + 6, margin + 10);
+
+  doc.setTextColor(167, 243, 208); // #a7f3d0
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.text(`Orden de Compra Oficial • [${ranchoNombre}]`, margin + 6, margin + 16);
+
+  doc.setTextColor(203, 213, 225);
+  doc.setFontSize(7.5);
+  doc.text("ORDEN DE COMPRA", pageW - margin - 6, margin + 7, { align: "right" });
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(12);
+  doc.text(String(sol.folio_solicitud || ""), pageW - margin - 6, margin + 12.5, {
+    align: "right",
+  });
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(
+    `Emisión: ${fechaEmision}  |  Entrega: ${fechaEntrega}`,
+    pageW - margin - 6,
+    margin + 17.5,
+    { align: "right" },
   );
-  win.document.close();
+
+  // --- CAJAS DE DATOS (PROVEEDOR Y EMPRESA) ---
+  let y = margin + 26;
+  const gap = 4;
+  const leftW = contentW * 0.56;
+  const rightW = contentW - leftW - gap;
+  const boxH = 44;
+
+  // Caja izquierda: Proveedor
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, y, leftW, boxH, 2, 2, "FD");
+
+  doc.setTextColor(6, 95, 70);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("DATOS DEL PROVEEDOR", margin + 4, y + 5.5);
+  doc.setDrawColor(203, 213, 225);
+  doc.line(margin + 4, y + 7, margin + leftW - 4, y + 7);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  const lineasProv = [
+    `Proveedor: ${provNombre}`,
+    `RFC: ${sol.proveedor_rfc || ""}`,
+    `Domicilio: ${sol.proveedor_domicilio || ""}`,
+    `Teléfono: ${sol.proveedor_telefono || ""}   Email: ${sol.proveedor_email || ""}`,
+    `Contacto: ${sol.proveedor_contacto || ""}`,
+    `Forma Pago: ${formaPago}`,
+    `Método Pago: ${metodoPago}`,
+    `Condiciones: ${String(sol.condicion_pago || "").replace("_", " ")}   Entrega: ${fechaEntrega}`,
+  ];
+  doc.text(lineasProv, margin + 4, y + 11.5, { lineHeightFactor: 1.35 });
+
+  // Caja derecha: Empresa
+  const rightX = margin + leftW + gap;
+  doc.setFillColor(248, 250, 252);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(rightX, y, rightW, boxH, 2, 2, "FD");
+
+  doc.setTextColor(6, 95, 70);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("DATOS DE LA EMPRESA", rightX + 4, y + 5.5);
+  doc.line(rightX + 4, y + 7, rightX + rightW - 4, y + 7);
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  const lineasEmp = [
+    "Empresa: MATANUZKA",
+    "RFC: MATANUZKA",
+    "Domicilio: ZAC 1 ZAC, ZAC, ZAC, México, C.P. 12345",
+    `Tel.: ${sol.empresa_telefono || ""}`,
+    `Compró: ${compro}`,
+    `Factura / Ref.: ${sol.folio_factura || "Pendiente"}`,
+  ];
+  doc.text(lineasEmp, rightX + 4, y + 11.5, {
+    lineHeightFactor: 1.4,
+    maxWidth: rightW - 8,
+  });
+
+  // --- TÍTULO DETALLES ---
+  y += boxH + 6;
+  doc.setDrawColor(15, 23, 42);
+  doc.setLineWidth(0.5);
+  doc.line(margin, y, pageW - margin, y);
+  doc.setLineWidth(0.2);
+
+  y += 5;
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text("Detalles Compra", margin, y);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  doc.text(`Compró: ${compro}`, pageW - margin, y, { align: "right" });
+
+  // --- TABLA DE PARTIDAS ---
+  doc.autoTable({
+    startY: y + 3,
+    margin: { left: margin, right: margin },
+    head: [
+      [
+        "Cod. Prod.",
+        "Cant.",
+        "Unidad",
+        "Descripción Producto",
+        "Desc.%",
+        "Precio Unit.",
+        "Importe",
+        "IVA",
+        "Mon.",
+        "T.C.",
+      ],
+    ],
+    body: filasTabla,
+    theme: "grid",
+    styles: {
+      fontSize: 7.5,
+      cellPadding: 2,
+      textColor: [15, 23, 42],
+      lineColor: [203, 213, 225],
+      lineWidth: 0.2,
+      valign: "middle",
+    },
+    headStyles: {
+      fillColor: [15, 23, 42],
+      textColor: [255, 255, 255],
+      fontStyle: "bold",
+      fontSize: 7,
+      halign: "center",
+    },
+    columnStyles: {
+      0: { cellWidth: 20, halign: "center" },
+      1: { cellWidth: 12, halign: "right", fontStyle: "bold" },
+      2: { cellWidth: 18, halign: "center" },
+      3: { cellWidth: "auto" },
+      4: { cellWidth: 12, halign: "right" },
+      5: { cellWidth: 20, halign: "right" },
+      6: { cellWidth: 20, halign: "right", fontStyle: "bold" },
+      7: { cellWidth: 17, halign: "right" },
+      8: { cellWidth: 11, halign: "center" },
+      9: { cellWidth: 10, halign: "center" },
+    },
+  });
+
+  // --- OBSERVACIONES Y TOTALES ---
+  y = doc.lastAutoTable.finalY + 6;
+  if (y > 225) {
+    doc.addPage();
+    y = 15;
+  }
+
+  const obsW = contentW * 0.56;
+  const totW = contentW - obsW - 6;
+
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(203, 213, 225);
+  doc.roundedRect(margin, y, obsW, 28, 2, 2, "FD");
+  doc.setTextColor(6, 95, 70);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("OBSERVACIONES GENERALES", margin + 4, y + 5.5);
+  doc.line(margin + 4, y + 7, margin + obsW - 4, y + 7);
+  doc.setTextColor(51, 65, 85);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(7.5);
+  doc.text(
+    String(sol.observaciones || "Sin observaciones adicionales."),
+    margin + 4,
+    y + 12,
+    { maxWidth: obsW - 8 },
+  );
+
+  // Caja de totales
+  const totX = margin + obsW + 6;
+  doc.setDrawColor(6, 95, 70);
+  doc.roundedRect(totX, y, totW, 28, 2, 2, "D");
+
+  doc.setFontSize(8);
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "normal");
+  doc.text("Importe Total:", totX + 4, y + 6);
+  doc.setFont("helvetica", "bold");
+  doc.text(formatoMoneda(importeTotal), totX + totW - 4, y + 6, { align: "right" });
+
+  doc.setFont("helvetica", "normal");
+  doc.text("Descuento:", totX + 4, y + 12);
+  doc.text(formatoMoneda(descuentoTotal), totX + totW - 4, y + 12, { align: "right" });
+
+  doc.text("IVA:", totX + 4, y + 18);
+  doc.text(formatoMoneda(ivaTotal), totX + totW - 4, y + 18, { align: "right" });
+
+  doc.setFillColor(6, 78, 59);
+  doc.rect(totX, y + 20.5, totW, 7.5, "F");
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text(`Total (${moneda}):`, totX + 4, y + 25.5);
+  doc.text(formatoMoneda(totalFinal), totX + totW - 4, y + 25.5, { align: "right" });
+
+  // --- FIRMAS ---
+  const fy = y + 48;
+  const fw = (contentW - 16) / 3;
+  const firmas = [
+    { titulo: "Elaboró / Compras", sub: compro },
+    { titulo: "Autorizó", sub: "Gerencia / Administración" },
+    { titulo: "Recibió Conforme", sub: `Almacén ${ranchoNombre}` },
+  ];
+
+  doc.setDrawColor(51, 65, 85);
+  doc.setTextColor(71, 85, 105);
+  firmas.forEach((f, idx) => {
+    const x1 = margin + idx * (fw + 8);
+    doc.line(x1, fy, x1 + fw, fy);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.text(f.titulo, x1 + fw / 2, fy + 4, { align: "center" });
+    doc.setFont("helvetica", "normal");
+    doc.text(f.sub, x1 + fw / 2, fy + 8, { align: "center" });
+  });
+
+  // Descarga directa del PDF en 1 clic
+  doc.save(nombreArchivoPdf);
 }
 
 // ============================================================================
@@ -781,7 +912,6 @@ function abrirModalOrdenCompraEditor({
       });
     });
 
-    // Buscador en vivo de productos por nombre o código en cada partida
     box.querySelectorAll(".inp-oc-search").forEach((inpSearch) => {
       let timerBusq = null;
       inpSearch.addEventListener("input", () => {
@@ -1387,7 +1517,7 @@ export async function renderVistaRequisiciones(container) {
                   <div class="font-extrabold text-xs text-slate-900 leading-snug">${item.nombre_producto}</div>
                   <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                     <span class="font-mono text-[10px] text-slate-400">${item.codigo_barras}</span>
-                    • ${cant} ${item.unidad_medida} • ${formatoMoneda(cost)} •
+                    - ${cant} ${item.unidad_medida} • ${formatoMoneda(cost)} •
                     <span class="font-bold text-slate-800">Subtotal: ${formatoMoneda(sub)}</span>
                   </div>
                   ${item.proveedor_sugerido ? `<div class="text-[10px] text-rose-700 font-semibold mt-0.5">🏭 ${item.proveedor_sugerido}</div>` : ""}
@@ -2152,7 +2282,6 @@ export async function renderVistaCompras(container) {
 
   container.innerHTML = `<p class="text-slate-500 text-sm">Cargando bandeja de Compras e Historial de ${ranchoNombre}...</p>`;
 
-  // Consolida automáticamente por proveedor todas las solicitudes SOLICITADA
   const cambiosAuto = await autoSepararSolicitudesPorProveedor(
     db,
     state.activeRanchId,
@@ -2484,7 +2613,7 @@ export async function renderVistaCompras(container) {
                 Compras, Órdenes PDF e Historial — ${ranchoNombre}
               </h2>
               <p class="text-xs text-slate-500 mt-0.5">
-                Las requisiciones se consolidan automáticamente por proveedor. Al guardar el pedido se abre el PDF listo para imprimir o guardar.
+                Las requisiciones se consolidan automáticamente por proveedor. Al guardar el pedido se descarga el PDF en 1 clic.
               </p>
             </div>
           </div>
@@ -2809,7 +2938,7 @@ export async function renderVistaCompras(container) {
       const textoOriginalBtn = btn.innerHTML;
       btn.disabled = true;
       btn.classList.add("opacity-70", "cursor-wait");
-      btn.innerHTML = `⏳ Guardando y abriendo PDF...`;
+      btn.innerHTML = `⏳ Guardando y descargando PDF...`;
 
       try {
         const fechaVenc = calcularFechaVencimiento(condicionPago);
@@ -2908,7 +3037,6 @@ export async function renderVistaCompras(container) {
           return;
         }
 
-        // Armar la orden con los datos recién guardados para imprimir / guardar PDF
         const detsActualizados = (solObj?.solicitudes_compra_detalle || []).map((d) => {
           const upd = updatesById.get(Number(d.id_detalle));
           return upd ? { ...d, ...upd } : d;
@@ -2931,11 +3059,11 @@ export async function renderVistaCompras(container) {
         };
 
         mostrarToast(
-          `🛒 Pedido guardado (${provFinal}). Abriendo Orden PDF...`,
+          `🛒 Pedido guardado (${provFinal}). Descargando Orden PDF...`,
           "success",
         );
 
-        imprimirOrdenCompraPDF(solActualizadaParaPdf);
+        await imprimirOrdenCompraPDF(solActualizadaParaPdf);
         renderVistaCompras(container);
       } catch (err) {
         mostrarToast("Error inesperado al guardar: " + err.message, "error");
@@ -3246,7 +3374,7 @@ export async function renderPanelRecepcionPedidosEntradas(hostContainer) {
 
         const updateSolPayload = {
           estado: todoCompleto ? "RECIBIDA" : "RECIBIDA_PARCIAL",
-        }; 
+        };
         if (folioFacturaRecep) {
           updateSolPayload.folio_factura = folioFacturaRecep;
         }
