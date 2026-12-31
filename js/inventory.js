@@ -124,7 +124,7 @@ export async function buscarProductoPorCodigo(
     .eq("codigo_barras", codigoBarras)
     .eq("id_rancho", idRancho)
     .gt("existencia_actual", 0)
-    .order("fecha_caducidad", { ascending: true, nullsFirst: false });
+    .order("fecha_caducidad", { ascending: true, nullsFirst: true });
 
   qLotes = aplicarFiltroArea(qLotes, area);
 
@@ -178,6 +178,31 @@ export async function registrarEntradaCompleta(datos) {
       ? Number(datos.stock_maximo)
       : 0;
 
+  let numeroLoteFinal = datos.numero_lote;
+  const areaEntrada = datos.area || state.activeAreaFilter || "FARMACIA";
+
+  // Si NO trae fecha de caducidad y hay internet, reutilizar un lote existente sin caducidad
+  // para que productos como SHAMPOO o Sulfato de Cobre queden en un solo renglón.
+  if (!datos.fecha_caducidad && navigator.onLine && supabase) {
+    let qSinCad = supabase
+      .from("inventario_lotes")
+      .select("numero_lote")
+      .eq("codigo_barras", datos.codigo_barras)
+      .eq("id_rancho", datos.id_rancho)
+      .is("fecha_caducidad", null)
+      .order("id_lote_interno", { ascending: true })
+      .limit(1);
+
+    if (areaEntrada && areaEntrada !== "TODAS") {
+      qSinCad = qSinCad.eq("area", areaEntrada);
+    }
+
+    const { data: loteExistenteSinCad } = await qSinCad.maybeSingle();
+    if (loteExistenteSinCad?.numero_lote) {
+      numeroLoteFinal = loteExistenteSinCad.numero_lote;
+    }
+  }
+
   const rpcPayload = {
     p_uuid_movimiento: crypto.randomUUID(),
     p_codigo_barras: datos.codigo_barras,
@@ -187,7 +212,7 @@ export async function registrarEntradaCompleta(datos) {
     p_unidad_medida: datos.unidad_medida,
     p_stock_minimo: stockMin,
     p_id_rancho: datos.id_rancho,
-    p_numero_lote: datos.numero_lote,
+    p_numero_lote: numeroLoteFinal,
     p_fecha_caducidad: datos.fecha_caducidad || null,
     p_ubicacion_anaquel: datos.ubicacion_anaquel || null,
     p_cantidad: Number(datos.cantidad),
